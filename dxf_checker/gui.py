@@ -551,6 +551,21 @@ class PreviewPane(ttk.LabelFrame):
         )
         bbox = canvas.bbox(item)
         if bbox is not None:
+            width = canvas.winfo_width()
+            height = canvas.winfo_height()
+            dx = 0.0
+            dy = 0.0
+            if bbox[0] - 5 < 2:
+                dx = 2 - (bbox[0] - 5)
+            elif bbox[2] + 5 > width - 2:
+                dx = width - 2 - (bbox[2] + 5)
+            if bbox[1] - 2 < 2:
+                dy = 2 - (bbox[1] - 2)
+            elif bbox[3] + 2 > height - 2:
+                dy = height - 2 - (bbox[3] + 2)
+            if dx or dy:
+                canvas.move(item, dx, dy)
+                bbox = canvas.bbox(item)
             rect = canvas.create_rectangle(
                 bbox[0] - 5,
                 bbox[1] - 2,

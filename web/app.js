@@ -782,16 +782,22 @@ class PreviewPane {
     const ctx = this.ctx;
     ctx.font = "bold 13px sans-serif";
     const width = ctx.measureText(text).width + 10;
-    const left = centered ? x - width / 2 : x;
+    const canvasWidth = this.canvas.clientWidth || width;
+    const canvasHeight = this.canvas.clientHeight || 22;
+    const left = Math.max(
+      2,
+      Math.min(centered ? x - width / 2 : x, canvasWidth - width - 2),
+    );
+    const centerY = Math.max(13, Math.min(y, canvasHeight - 13));
     ctx.fillStyle = "rgb(255 255 255 / 0.92)";
-    ctx.fillRect(left, y - 11, width, 20);
+    ctx.fillRect(left, centerY - 11, width, 20);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
-    ctx.strokeRect(left, y - 11, width, 20);
+    ctx.strokeRect(left, centerY - 11, width, 20);
     ctx.fillStyle = color;
-    ctx.textAlign = centered ? "center" : "left";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, centered ? x : left + 5, y);
+    ctx.fillText(text, left + 5, centerY);
   }
 
   drawPoint(x, y, color) {
