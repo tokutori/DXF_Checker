@@ -1,20 +1,327 @@
-"""Tkinter GUI。2ファイルを選択して等価判定を行う。"""
+"""Tkinter GUI。2ファイルのプレビューと等価判定を行う。"""
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from .compare import Options, compare, format_report
 from .dxf import DxfError, parse_document, read_bytes
+from .preview import Preview, ViewTransform, build_preview, fit_transform
+
+LAYER_PALETTE = (
+    "#1971c2",
+    "#e03131",
+    "#2f9e44",
+    "#e8a100",
+    "#1098ad",
+    "#c2255c",
+    "#7048e8",
+    "#f76707",
+    "#0ca678",
+    "#862e9c",
+    "#3b5bdb",
+    "#a61e4d",
+)
+
+
+class PreviewPane(ttk.LabelFrame):
+    """DXF 1ファイル分のプレビュー表示。"""
+
+    def __init__(self, parent, title: str, empty_message: str) -> None:
+        super().__init__(parent, text=title, padding=6)
+        self.empty_message = empty_message
+        self.message = empty_message
+        self.message_color = "#868e96"
+        self.preview: Preview | None = None
+        self.transform: ViewTransform | None = None
+        self.auto_fit = True
+        self.layer_colors: dict[str, str] = {}
+        self._drag_start: tuple[int, int] | None = None
+
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        header = ttk.Frame(self)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        header.columnconfigure(0, weight=1)
+        ttk.Label(
+            header,
+            text="ホイール：拡大縮小　ドラッグ：移動",
+            foreground="#868e96",
+        ).grid(row=0, column=0, sticky="w")
+        ttk.Button(header, text="全体表示", command=self.fit).grid(
+            row=0, column=1, sticky="e"
+        )
+
+        self.canvas = tk.Canvas(
+            self,
+            background="#ffffff",
+            highlightthickness=1,
+            highlightbackground="#ced4da",
+            cursor="crosshair",
+        )
+        self.canvas.grid(row=1, column=0, sticky="nsew")
+        self.canvas.bind("<Configure>", self._on_resize)
+        self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
+        self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
+        self.canvas.bind("<Double-Button-1>", lambda _event: self.fit())
+        self.canvas.bind("<MouseWheel>", self._on_mouse_wheel)
+        self.canvas.bind("<Button-4>", lambda event: self._zoom(event, 1.1))
+        self.canvas.bind("<Button-5>", lambda event: self._zoom(event, 1 / 1.1))
+
+        self.status = ttk.Label(self, text="", anchor="w", justify="left")
+        self.status.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+
+    def clear(self) -> None:
+        self.preview = None
+        self.transform = None
+        self.auto_fit = True
+        self.layer_colors = {}
+        self.message = self.empty_message
+        self.message_color = "#868e96"
+        self.status.config(text="", foreground="")
+        self._redraw()
+
+    def set_preview(self, preview: Preview, filename: str) -> None:
+        self.preview = preview
+        self.transform = None
+        self.auto_fit = True
+        layers = sorted({primitive.layer for primitive in preview.primitives})
+        self.layer_colors = {"0": "#212529"}
+        for index, layer in enumerate(
+            layer for layer in layers if layer != "0"
+        ):
+            self.layer_colors[layer] = LAYER_PALETTE[
+                index % len(LAYER_PALETTE)
+            ]
+        self.message = "描画できる実体が無い。"
+        self.message_color = "#868e96"
+
+        parts = [
+            filename,
+            f"表示 {preview.drawn_count}/{preview.entity_count} 実体",
+        ]
+        if preview.bounds is not None:
+            min_x, min_y, max_x, max_y = preview.bounds
+            parts.append(
+                f"範囲 {max_x - min_x:.3f} × {max_y - min_y:.3f}"
+            )
+        if preview.unsupported_count:
+            parts.append(f"未対応 {preview.unsupported_count} 件")
+        if preview.hidden_count:
+            parts.append(f"非表示 {preview.hidden_count} 件")
+        if preview.truncated_count:
+            parts.append(f"描画上限超過 {preview.truncated_count} 件")
+        self.status.config(text="｜".join(parts), foreground="")
+        self.fit()
+
+    def set_error(self, filename: str, error: Exception) -> None:
+        self.preview = None
+        self.transform = None
+        self.auto_fit = True
+        self.layer_colors = {}
+        self.message = f"プレビューできない。\n{error}"
+        self.message_color = "#b00020"
+        self.status.config(
+            text=f"{filename}｜読込エラー", foreground="#b00020"
+        )
+        self._redraw()
+
+    def fit(self) -> None:
+        self.auto_fit = True
+        if self.preview is not None and self.preview.bounds is not None:
+            width = self.canvas.winfo_width()
+            height = self.canvas.winfo_height()
+            if width > 1 and height > 1:
+                self.transform = fit_transform(
+                    self.preview.bounds, width, height
+                )
+        self._redraw()
+
+    def _on_resize(self, event: tk.Event) -> None:
+        self.status.config(wraplength=max(event.width, 1))
+        if self.auto_fit:
+            self.fit()
+        else:
+            self._redraw()
+
+    def _on_drag_start(self, event: tk.Event) -> None:
+        self._drag_start = (event.x, event.y)
+        self.canvas.config(cursor="fleur")
+
+    def _on_drag(self, event: tk.Event) -> None:
+        if self._drag_start is None or self.transform is None:
+            return
+        dx = event.x - self._drag_start[0]
+        dy = event.y - self._drag_start[1]
+        self._drag_start = (event.x, event.y)
+        self.transform = ViewTransform(
+            scale=self.transform.scale,
+            offset_x=self.transform.offset_x + dx,
+            offset_y=self.transform.offset_y + dy,
+        )
+        self.auto_fit = False
+        self._redraw()
+
+    def _on_drag_end(self, _event: tk.Event) -> None:
+        self._drag_start = None
+        self.canvas.config(cursor="crosshair")
+
+    def _on_mouse_wheel(self, event: tk.Event) -> None:
+        delta = getattr(event, "delta", 0)
+        if delta == 0:
+            return
+        # Windows は 120 単位、macOS は小さい増分で届く
+        steps = delta / 120 if abs(delta) >= 40 else delta
+        steps = max(-5.0, min(5.0, steps))
+        self._zoom(event, 1.1**steps)
+
+    def _zoom(self, event: tk.Event, factor: float) -> None:
+        if self.transform is None:
+            return
+        world = self.transform.inverse((event.x, event.y))
+        scale = max(1e-9, min(1e9, self.transform.scale * factor))
+        self.transform = ViewTransform(
+            scale=scale,
+            offset_x=event.x - world[0] * scale,
+            offset_y=event.y + world[1] * scale,
+        )
+        self.auto_fit = False
+        self._redraw()
+
+    def _redraw(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        width = canvas.winfo_width()
+        height = canvas.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+        if (
+            self.preview is None
+            or not self.preview.primitives
+            or self.preview.bounds is None
+        ):
+            canvas.create_text(
+                width / 2,
+                height / 2,
+                text=self.message,
+                fill=self.message_color,
+                justify="center",
+                width=max(width - 32, 1),
+            )
+            return
+        if self.transform is None:
+            self.transform = fit_transform(self.preview.bounds, width, height)
+
+        self._draw_grid(width, height)
+        for primitive in self.preview.primitives:
+            color = primitive.color or self.layer_colors.get(
+                primitive.layer, "#212529"
+            )
+            if primitive.kind == "polyline":
+                points = list(primitive.points)
+                if primitive.closed and len(points) > 1:
+                    points.append(points[0])
+                coords: list[float] = []
+                for point in points:
+                    coords.extend(self.transform.apply(point))
+                if len(coords) == 2:
+                    self._draw_point(coords[0], coords[1], color)
+                elif len(coords) >= 4:
+                    canvas.create_line(
+                        *coords,
+                        fill=color,
+                        width=1.4,
+                        dash=(4, 3) if primitive.dashed else None,
+                    )
+            elif primitive.kind == "point" and primitive.points:
+                x, y = self.transform.apply(primitive.points[0])
+                self._draw_point(x, y, color)
+            elif primitive.kind == "text" and primitive.points:
+                x, y = self.transform.apply(primitive.points[0])
+                if primitive.height > 0:
+                    size = round(primitive.height * self.transform.scale)
+                    size = max(6, min(64, size))
+                else:
+                    size = 10
+                canvas.create_text(
+                    x,
+                    y,
+                    text=primitive.text,
+                    fill=color,
+                    anchor="sw",
+                    angle=primitive.rotation,
+                    font=("", size),
+                )
+
+    def _draw_point(self, x: float, y: float, color: str) -> None:
+        radius = 3.5
+        self.canvas.create_oval(
+            x - radius,
+            y - radius,
+            x + radius,
+            y + radius,
+            outline=color,
+            width=1.4,
+        )
+        self.canvas.create_line(x - radius, y, x + radius, y, fill=color)
+        self.canvas.create_line(x, y - radius, x, y + radius, fill=color)
+
+    def _draw_grid(self, width: int, height: int) -> None:
+        assert self.transform is not None
+        min_x, min_y = self.transform.inverse((0, height))
+        max_x, max_y = self.transform.inverse((width, 0))
+
+        raw_spacing = 80 / self.transform.scale
+        exponent = math.floor(math.log10(raw_spacing)) if raw_spacing > 0 else 0
+        spacing = 10**exponent
+        for candidate in (1, 2, 5, 10):
+            if candidate * 10**exponent >= raw_spacing:
+                spacing = candidate * 10**exponent
+                break
+
+        def lines(start: float, end: float):
+            value = math.ceil(start / spacing) * spacing
+            count = 0
+            while value <= end and count < 200:
+                yield value
+                value += spacing
+                count += 1
+
+        for world_x in lines(min_x, max_x):
+            x, _y = self.transform.apply((world_x, 0.0))
+            is_axis = abs(world_x) < spacing * 1e-9
+            self.canvas.create_line(
+                x,
+                0,
+                x,
+                height,
+                fill="#adb5bd" if is_axis else "#e9ecef",
+                dash=(4, 4) if is_axis else None,
+            )
+        for world_y in lines(min_y, max_y):
+            _x, y = self.transform.apply((0.0, world_y))
+            is_axis = abs(world_y) < spacing * 1e-9
+            self.canvas.create_line(
+                0,
+                y,
+                width,
+                y,
+                fill="#adb5bd" if is_axis else "#e9ecef",
+                dash=(4, 4) if is_axis else None,
+            )
 
 
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("DXF Checker — 2つのDXFが真に等しいかを判定する")
-        self.geometry("760x640")
-        self.minsize(640, 520)
+        self.geometry("1240x880")
+        self.minsize(980, 700)
 
         self.path_a = tk.StringVar()
         self.path_b = tk.StringVar()
@@ -22,13 +329,16 @@ class App(tk.Tk):
         self.ignore_layer = tk.BooleanVar(value=False)
         self.ignore_text = tk.BooleanVar(value=False)
         self.ignore_attrs = tk.BooleanVar(value=False)
+        self._preview_after: dict[str, str | None] = {"a": None, "b": None}
 
         frame = ttk.Frame(self, padding=12)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
+        frame.rowconfigure(5, weight=3)
+        frame.rowconfigure(7, weight=2)
 
-        self._file_row(frame, 0, "DXF A", self.path_a)
-        self._file_row(frame, 1, "DXF B", self.path_b)
+        self._file_row(frame, 0, "DXF A", self.path_a, "a")
+        self._file_row(frame, 1, "DXF B", self.path_b, "b")
 
         ttk.Label(frame, text="許容差").grid(
             row=2, column=0, sticky="e", padx=(0, 8), pady=4
@@ -56,19 +366,46 @@ class App(tk.Tk):
             row=4, column=1, sticky="w", pady=8
         )
 
+        previews = ttk.Frame(frame)
+        previews.grid(
+            row=5, column=0, columnspan=3, sticky="nsew", pady=4
+        )
+        previews.columnconfigure(0, weight=1, uniform="preview")
+        previews.columnconfigure(1, weight=1, uniform="preview")
+        previews.rowconfigure(0, weight=1)
+        self.preview_a = PreviewPane(
+            previews,
+            "プレビュー A",
+            "DXF A を選択するとプレビューを表示する。",
+        )
+        self.preview_a.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self.preview_b = PreviewPane(
+            previews,
+            "プレビュー B",
+            "DXF B を選択するとプレビューを表示する。",
+        )
+        self.preview_b.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        self.previews = {"a": self.preview_a, "b": self.preview_b}
+        self.path_vars = {"a": self.path_a, "b": self.path_b}
+
         self.verdict = tk.Label(
             frame, text="ファイルを選択して「判定する」を押すこと。",
             font=("", 14, "bold"), anchor="w",
         )
-        self.verdict.grid(row=5, column=0, columnspan=3, sticky="we", pady=4)
+        self.verdict.grid(row=6, column=0, columnspan=3, sticky="we", pady=4)
 
-        self.output = scrolledtext.ScrolledText(frame, wrap="none")
+        self.output = scrolledtext.ScrolledText(frame, wrap="none", height=9)
         self.output.grid(
-            row=6, column=0, columnspan=3, sticky="nsew", pady=4
+            row=7, column=0, columnspan=3, sticky="nsew", pady=4
         )
-        frame.rowconfigure(6, weight=1)
 
-    def _file_row(self, frame, row, label, variable) -> None:
+        for side, variable in self.path_vars.items():
+            variable.trace_add(
+                "write",
+                lambda *_args, side=side: self._schedule_preview(side),
+            )
+
+    def _file_row(self, frame, row, label, variable, side) -> None:
         ttk.Label(frame, text=label).grid(
             row=row, column=0, sticky="e", padx=(0, 8), pady=4
         )
@@ -78,16 +415,42 @@ class App(tk.Tk):
         ttk.Button(
             frame,
             text="選択…",
-            command=lambda: self._choose(variable),
+            command=lambda: self._choose(variable, side),
         ).grid(row=row, column=2, padx=(8, 0), pady=4)
 
-    def _choose(self, variable: tk.StringVar) -> None:
+    def _choose(self, variable: tk.StringVar, side: str) -> None:
         path = filedialog.askopenfilename(
             title="DXF ファイルを選択",
             filetypes=[("DXF ファイル", "*.dxf"), ("すべてのファイル", "*.*")],
         )
         if path:
             variable.set(path)
+            self._update_preview(side)
+
+    def _schedule_preview(self, side: str) -> None:
+        after_id = self._preview_after[side]
+        if after_id is not None:
+            self.after_cancel(after_id)
+        self._preview_after[side] = self.after(
+            250, lambda: self._update_preview(side)
+        )
+
+    def _update_preview(self, side: str) -> None:
+        after_id = self._preview_after[side]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after[side] = None
+        path = self.path_vars[side].get().strip()
+        pane = self.previews[side]
+        if not path:
+            pane.clear()
+            return
+        try:
+            doc = parse_document(read_bytes(path))
+        except (OSError, DxfError) as exc:
+            pane.set_error(Path(path).name or path, exc)
+            return
+        pane.set_preview(build_preview(doc), Path(path).name or path)
 
     def _judge(self) -> None:
         path_a = self.path_a.get().strip()
@@ -112,15 +475,29 @@ class App(tk.Tk):
             ignore_text=self.ignore_text.get(),
             ignore_attrs=self.ignore_attrs.get(),
         )
-        try:
-            data_a = read_bytes(path_a)
-            data_b = read_bytes(path_b)
-            doc_a = parse_document(data_a)
-            doc_b = parse_document(data_b)
-        except (OSError, DxfError) as exc:
+        loaded = {}
+        errors = []
+        for side, label, path in (
+            ("a", "DXF A", path_a),
+            ("b", "DXF B", path_b),
+        ):
+            try:
+                data = read_bytes(path)
+                doc = parse_document(data)
+            except (OSError, DxfError) as exc:
+                self.previews[side].set_error(Path(path).name or path, exc)
+                errors.append(f"{label}: {exc}")
+            else:
+                self.previews[side].set_preview(
+                    build_preview(doc), Path(path).name or path
+                )
+                loaded[side] = (data, doc)
+        if errors:
             self.verdict.config(text="エラー", fg="#b00020")
-            self._show(f"エラー: {exc}")
+            self._show("\n".join(f"エラー: {error}" for error in errors))
             return
+        data_a, doc_a = loaded["a"]
+        data_b, doc_b = loaded["b"]
         comp = compare(data_a, data_b, doc_a, doc_b, opts)
         if comp.equal:
             self.verdict.config(
