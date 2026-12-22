@@ -1,0 +1,109 @@
+"""ウェブ版（Pyodide）から呼ぶ JSON API。
+
+ブラウザ側 JavaScript が DXF のバイト列を渡し、判定結果とプレビュー用
+プリミティブを JSON 文字列で受け取る。判定・プレビュー本体はローカル版と
+同じ compare / preview モジュールを用いる。
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+
+from . import __version__
+from .compare import Options, compare, format_report
+from .dxf import parse_document
+from .preview import Preview, build_preview
+
+
+def _preview_payload(preview: Preview) -> dict:
+    return {
+        "primitives": [asdict(primitive) for primitive in preview.primitives],
+        "bounds": list(preview.bounds) if preview.bounds else None,
+        "entity_count": preview.entity_count,
+        "drawn_count": preview.drawn_count,
+        "unsupported_count": preview.unsupported_count,
+        "hidden_count": preview.hidden_count,
+        "truncated_count": preview.truncated_count,
+    }
+
+
+def preview_payload(data: bytes) -> dict:
+    """DXF 1ファイル分のプレビューを JSON 化可能な辞書で返す。"""
+    doc = parse_document(bytes(data))
+    return {
+        "version": __version__,
+        "preview": _preview_payload(build_preview(doc)),
+    }
+
+
+def analyze_payload(
+    data_a: bytes,
+    data_b: bytes,
+    name_a: str,
+    name_b: str,
+    tol: float = 0.001,
+    ignore_layer: bool = False,
+    ignore_text: bool = False,
+    ignore_attrs: bool = False,
+) -> dict:
+    """2ファイルの判定結果、差分報告、両プレビューを返す。"""
+    data_a = bytes(data_a)
+    data_b = bytes(data_b)
+    doc_a = parse_document(data_a)
+    doc_b = parse_document(data_b)
+    opts = Options(
+        tol=float(tol),
+        ignore_layer=bool(ignore_layer),
+        ignore_text=bool(ignore_text),
+        ignore_attrs=bool(ignore_attrs),
+    )
+    comparison = compare(data_a, data_b, doc_a, doc_b, opts)
+    if comparison.level == 0:
+        verdict = "等しい（レベル0：バイト列が完全一致）"
+    elif comparison.level == 1:
+        verdict = "等しい（レベル1：正規化一致）"
+    elif comparison.level == 2:
+        verdict = "等しい（レベル2：幾何等価）"
+    else:
+        verdict = "等しくない"
+    return {
+        "version": __version__,
+        "equal": comparison.equal,
+        "level": comparison.level,
+        "verdict": verdict,
+        "report": format_report(
+            comparison, name_a, name_b, opts, doc_a, doc_b
+        ),
+        "preview_a": _preview_payload(build_preview(doc_a)),
+        "preview_b": _preview_payload(build_preview(doc_b)),
+    }
+
+
+def preview_json(data: bytes) -> str:
+    return json.dumps(preview_payload(data), ensure_ascii=False)
+
+
+def analyze_json(
+    data_a: bytes,
+    data_b: bytes,
+    name_a: str,
+    name_b: str,
+    tol: float = 0.001,
+    ignore_layer: bool = False,
+    ignore_text: bool = False,
+    ignore_attrs: bool = False,
+) -> str:
+    return json.dumps(
+        analyze_payload(
+            data_a,
+            data_b,
+            name_a,
+            name_b,
+            tol,
+            ignore_layer,
+            ignore_text,
+            ignore_attrs,
+        ),
+        ensure_ascii=False,
+    )

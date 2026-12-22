@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DXF Checker — 2つのDXFが真に等しいかを判定する</title>
+  <meta name="description" content="2つのDXFをブラウザ内でプレビューし、等価判定するウェブ版DXF Checker。選択したDXFはサーバーへ送信しない。">
+  <link rel="stylesheet" href="./style.css">
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1>DXF Checker</h1>
+      <p>2つの DXF が真に等しいかを判定する。判定とプレビューはブラウザ内で実行し、選択した DXF はサーバーへ送信しない。</p>
+    </div>
+    <p id="runtimeStatus" class="runtime-status" role="status">Python ランタイムを読み込み中…</p>
+  </header>
+
+  <main>
+    <section class="controls card" aria-label="入力と判定条件">
+      <div class="file-grid">
+        <div>
+          <label for="fileA">DXF A</label>
+          <div id="dropA" class="drop-zone">
+            <input id="fileA" type="file" accept=".dxf">
+            <span id="nameA">ファイルを選択、またはここへドロップ</span>
+          </div>
+        </div>
+        <div>
+          <label for="fileB">DXF B</label>
+          <div id="dropB" class="drop-zone">
+            <input id="fileB" type="file" accept=".dxf">
+            <span id="nameB">ファイルを選択、またはここへドロップ</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="options">
+        <label class="tol-label" for="tol">許容差
+          <input id="tol" type="number" value="0.001" min="0" step="any">
+          <span>DXF 単位（通常 mm）</span>
+        </label>
+        <label><input id="ignoreLayer" type="checkbox"> レイヤ名を無視</label>
+        <label><input id="ignoreText" type="checkbox"> TEXT/MTEXT を無視</label>
+        <label><input id="ignoreAttrs" type="checkbox"> 色・線種等の属性を無視</label>
+      </div>
+
+      <div class="actions">
+        <button id="judgeBtn" type="button" disabled>判定する</button>
+        <button id="sampleBtn" type="button" class="secondary" disabled>サンプルで試す</button>
+        <span class="hint">両ファイルを選択すると自動で判定する。</span>
+      </div>
+    </section>
+
+    <section class="previews" aria-label="プレビュー">
+      <article class="card preview-card">
+        <div class="preview-header">
+          <h2>プレビュー A</h2>
+          <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
+          <button id="fitA" type="button" class="secondary small">全体表示</button>
+        </div>
+        <canvas id="canvasA"></canvas>
+        <p id="statusA" class="preview-status"></p>
+      </article>
+      <article class="card preview-card">
+        <div class="preview-header">
+          <h2>プレビュー B</h2>
+          <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
+          <button id="fitB" type="button" class="secondary small">全体表示</button>
+        </div>
+        <canvas id="canvasB"></canvas>
+        <p id="statusB" class="preview-status"></p>
+      </article>
+    </section>
+
+    <section class="card result" aria-label="判定結果">
+      <p id="verdict" class="verdict">DXF A と DXF B を選択すること。</p>
+      <pre id="report"></pre>
+    </section>
+
+    <footer>
+      <p>ASCII DXF のみ対応。HATCH、DIMENSION 等はプレビュー未対応として件数を表示する。初回は Pyodide ランタイムの読み込みに時間がかかる場合がある。</p>
+    </footer>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>
