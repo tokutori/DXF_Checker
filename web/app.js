@@ -881,6 +881,24 @@ function setVerdict(text, className = "") {
 function updateJudgeButton() {
   elements.judgeBtn.disabled = !(runtimeReady && files.a.bytes && files.b.bytes);
   elements.sampleBtn.disabled = !runtimeReady;
+  document.getElementById("clearA").disabled = !files.a.bytes;
+  document.getElementById("clearB").disabled = !files.b.bytes;
+  document.getElementById("clearFiles").disabled = !(files.a.bytes || files.b.bytes);
+}
+
+function resetResult() {
+  setVerdict("DXF A と DXF B を選択すること。");
+  elements.report.textContent = "";
+}
+
+function clearFile(side) {
+  files[side] = { name: "", bytes: null };
+  document.getElementById(side === "a" ? "fileA" : "fileB").value = "";
+  document.getElementById(side === "a" ? "nameA" : "nameB").textContent =
+    "ファイルを選択、またはここへドロップ";
+  panes[side].clear();
+  resetResult();
+  updateJudgeButton();
 }
 
 async function initRuntime() {
@@ -1027,6 +1045,12 @@ for (const button of document.querySelectorAll(".mode-button")) {
 document.getElementById("clearMeasure").addEventListener("click", () => {
   panes.a.clearMeasurement();
   panes.b.clearMeasurement();
+});
+document.getElementById("clearA").addEventListener("click", () => clearFile("a"));
+document.getElementById("clearB").addEventListener("click", () => clearFile("b"));
+document.getElementById("clearFiles").addEventListener("click", () => {
+  clearFile("a");
+  clearFile("b");
 });
 document.getElementById("fitA").addEventListener("click", () => panes.a.fit());
 document.getElementById("fitB").addEventListener("click", () => panes.b.fit());

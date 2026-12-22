@@ -129,6 +129,10 @@ main {
   cursor: pointer;
 }
 
+.file-clear {
+  margin-top: 8px;
+}
+
 .options {
   display: flex;
   flex-wrap: wrap;

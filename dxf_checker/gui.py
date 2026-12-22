@@ -680,13 +680,20 @@ class App(tk.Tk):
             options, text="色・線種等の属性を無視", variable=self.ignore_attrs
         ).pack(side="left")
 
-        ttk.Button(frame, text="判定する", command=self._judge).grid(
-            row=4, column=1, sticky="w", pady=8
+        actions = ttk.Frame(frame)
+        actions.grid(row=4, column=1, sticky="w", pady=8)
+        ttk.Button(actions, text="判定する", command=self._judge).pack(
+            side="left"
         )
+        ttk.Button(
+            actions,
+            text="両ファイルをクリア",
+            command=self._clear_files,
+        ).pack(side="left", padx=(8, 0))
 
         previews = ttk.Frame(frame)
         previews.grid(
-            row=6, column=0, columnspan=3, sticky="nsew", pady=4
+            row=6, column=0, columnspan=4, sticky="nsew", pady=4
         )
         previews.columnconfigure(0, weight=1, uniform="preview")
         previews.columnconfigure(1, weight=1, uniform="preview")
@@ -708,7 +715,7 @@ class App(tk.Tk):
 
         measure_bar = ttk.Frame(frame)
         measure_bar.grid(
-            row=5, column=0, columnspan=3, sticky="ew", pady=(8, 2)
+            row=5, column=0, columnspan=4, sticky="ew", pady=(8, 2)
         )
         ttk.Label(measure_bar, text="計測", font=("", 11, "bold")).pack(
             side="left", padx=(0, 10)
@@ -736,11 +743,11 @@ class App(tk.Tk):
             frame, text="ファイルを選択して「判定する」を押すこと。",
             font=("", 14, "bold"), anchor="w",
         )
-        self.verdict.grid(row=7, column=0, columnspan=3, sticky="we", pady=4)
+        self.verdict.grid(row=7, column=0, columnspan=4, sticky="we", pady=4)
 
         self.output = scrolledtext.ScrolledText(frame, wrap="none", height=9)
         self.output.grid(
-            row=8, column=0, columnspan=3, sticky="nsew", pady=4
+            row=8, column=0, columnspan=4, sticky="nsew", pady=4
         )
 
         for side, variable in self.path_vars.items():
@@ -771,6 +778,32 @@ class App(tk.Tk):
             text="選択…",
             command=lambda: self._choose(variable, side),
         ).grid(row=row, column=2, padx=(8, 0), pady=4)
+        ttk.Button(
+            frame,
+            text="クリア",
+            command=lambda: self._clear_file(side),
+        ).grid(row=row, column=3, padx=(8, 0), pady=4)
+
+    def _clear_file(self, side: str) -> None:
+        after_id = self._preview_after[side]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after[side] = None
+        self.path_vars[side].set("")
+        # set("") の trace で予約されたプレビュー更新も取り消す
+        after_id = self._preview_after[side]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after[side] = None
+        self.previews[side].clear()
+        self.verdict.config(
+            text="ファイルを選択して「判定する」を押すこと。", fg="#212529"
+        )
+        self.output.delete("1.0", "end")
+
+    def _clear_files(self) -> None:
+        self._clear_file("a")
+        self._clear_file("b")
 
     def _choose(self, variable: tk.StringVar, side: str) -> None:
         path = filedialog.askopenfilename(
