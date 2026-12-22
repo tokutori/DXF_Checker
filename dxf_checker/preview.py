@@ -57,6 +57,14 @@ class Primitive:
     height: float = 0.0
     rotation: float = 0.0  # 度、反時計回り
     dashed: bool = False
+    # 計測用メタデータ。shape は line / polyline / circle / arc / ellipse /
+    # spline / polygon / point / text のいずれかである。
+    shape: str = ""
+    vertices: tuple[Point, ...] = ()  # 元実体の頂点（スナップ用）
+    center: Point | None = None
+    radius: float = 0.0
+    radii: tuple[float, float] | None = None  # 楕円の長半径・短半径
+    sweep_deg: float = 0.0  # 円弧・楕円弧の中心角
 
 
 @dataclass
@@ -178,6 +186,26 @@ def _apply(matrix: Matrix, point: Point) -> Point:
 def _apply_vector(matrix: Matrix, vector: Point) -> Point:
     a, b, c, d, _e, _f = matrix
     return (a * vector[0] + c * vector[1], b * vector[0] + d * vector[1])
+
+
+def _matrix_scales(matrix: Matrix) -> tuple[float, float, bool]:
+    """変換の最大・最小尺度と、相似変換であるかを返す。"""
+    a, b, c, d, _e, _f = matrix
+    # M^T M の固有値から特異値を求める
+    trace = a * a + b * b + c * c + d * d
+    determinant = a * d - b * c
+    discriminant = math.sqrt(max(trace * trace / 4 - determinant * determinant, 0.0))
+    max_scale = math.sqrt(max(trace / 2 + discriminant, 0.0))
+    min_scale = math.sqrt(max(trace / 2 - discriminant, 0.0))
+    column_x = math.hypot(a, b)
+    column_y = math.hypot(c, d)
+    dot = a * c + b * d
+    reference = max(column_x, column_y, 1e-12)
+    similarity = (
+        abs(column_x - column_y) <= reference * 1e-9
+        and abs(dot) <= reference * reference * 1e-9
+    )
+    return max_scale, min_scale, similarity
 
 
 def _translation(point: Point) -> Matrix:
@@ -469,11 +497,34 @@ class _Builder:
         kind = entity.type
 
         def polyline(
-            points: list[Point], closed: bool = False, dashed: bool = False
+            points: list[Point],
+            closed: bool = False,
+            dashed: bool = False,
+            shape: str = "polyline",
+            vertices: list[Point] | None = None,
+            center: Point | None = None,
+            radius: float = 0.0,
+            radii: tuple[float, float] | None = None,
+            sweep_deg: float = 0.0,
         ) -> bool:
             if not points:
                 self.preview.unsupported_count += 1
                 return False
+            max_scale, min_scale, similarity = _matrix_scales(matrix)
+            if radius and not similarity:
+                # 非一様尺度では円は楕円になる。特異値で長・短半径を与える。
+                radii = (radius * max_scale, radius * min_scale)
+                radius = 0.0
+                if shape == "circle":
+                    shape = "ellipse"
+            elif radius:
+                radius *= max_scale
+            if radii is not None and not radius:
+                scaled = sorted(
+                    (radii[0] * max_scale, radii[1] * min_scale),
+                    reverse=True,
+                )
+                radii = (scaled[0], scaled[1])
             return self._add(
                 Primitive(
                     kind="polyline",
@@ -482,11 +533,20 @@ class _Builder:
                     layer=layer,
                     color=color,
                     dashed=dashed,
+                    shape=shape,
+                    vertices=tuple(
+                        _apply(matrix, p) for p in (vertices or [])
+                    ),
+                    center=_apply(matrix, center) if center else None,
+                    radius=radius,
+                    radii=radii,
+                    sweep_deg=sweep_deg,
                 )
             )
 
         if kind == "LINE":
-            return polyline([_point(entity, 10), _point(entity, 11)])
+            endpoints = [_point(entity, 10), _point(entity, 11)]
+            return polyline(endpoints, shape="line", vertices=endpoints)
         if kind == "POINT":
             return self._add(
                 Primitive(
@@ -494,12 +554,19 @@ class _Builder:
                     points=(_apply(matrix, _point(entity, 10)),),
                     layer=layer,
                     color=color,
+                    shape="point",
+                    vertices=(_apply(matrix, _point(entity, 10)),),
                 )
             )
         if kind == "LWPOLYLINE":
             closed = bool(_i(entity, 70) & 1)
-            points = _polyline_points(_lwpolyline_vertices(entity), closed)
-            return polyline(points, closed=closed)
+            raw_vertices = _lwpolyline_vertices(entity)
+            points = _polyline_points(raw_vertices, closed)
+            return polyline(
+                points,
+                closed=closed,
+                vertices=[point for point, _bulge in raw_vertices],
+            )
         if kind == "POLYLINE":
             if _i(entity, 70) & 0x18:  # メッシュは未対応
                 self.preview.unsupported_count += 1
@@ -508,20 +575,35 @@ class _Builder:
             vertices = [
                 (_point(v, 10), _f(v, 42)) for v in entity.vertices
             ]
-            return polyline(_polyline_points(vertices, closed), closed=closed)
+            return polyline(
+                _polyline_points(vertices, closed),
+                closed=closed,
+                vertices=[point for point, _bulge in vertices],
+            )
         if kind == "CIRCLE":
             radius = abs(_f(entity, 40))
+            center = _point(entity, 10)
             return polyline(
-                _arc_points(_point(entity, 10), radius, 0.0, 360.0),
+                _arc_points(center, radius, 0.0, 360.0),
                 closed=True,
+                shape="circle",
+                center=center,
+                radius=radius,
+                sweep_deg=360.0,
             )
         if kind == "ARC":
             start = _f(entity, 50)
             sweep = (_f(entity, 51) - start) % 360.0
             if sweep == 0:
                 sweep = 360.0
+            center = _point(entity, 10)
+            radius = abs(_f(entity, 40))
             return polyline(
-                _arc_points(_point(entity, 10), abs(_f(entity, 40)), start, sweep)
+                _arc_points(center, radius, start, sweep),
+                shape="arc",
+                center=center,
+                radius=radius,
+                sweep_deg=sweep,
             )
         if kind == "ELLIPSE":
             center = _point(entity, 10)
@@ -542,11 +624,21 @@ class _Builder:
                         center[1] + major[1] * math.cos(t) + minor[1] * math.sin(t),
                     )
                 )
-            return polyline(points, closed=sweep >= 2 * math.pi - 1e-12)
+            major_radius = math.hypot(major[0], major[1])
+            return polyline(
+                points,
+                closed=sweep >= 2 * math.pi - 1e-12,
+                shape="ellipse",
+                center=center,
+                radii=(major_radius, major_radius * abs(ratio)),
+                sweep_deg=math.degrees(sweep),
+            )
         if kind == "SPLINE":
             points, fallback = _spline_points(entity)
             closed = bool(_i(entity, 70) & 1)
-            return polyline(points, closed=closed, dashed=fallback)
+            return polyline(
+                points, closed=closed, dashed=fallback, shape="spline"
+            )
         if kind in ("TEXT", "MTEXT", "ATTRIB", "ATTDEF"):
             text = _clean_text(entity)
             if not text:
@@ -576,6 +668,8 @@ class _Builder:
                     text=text,
                     height=height,
                     rotation=world_rotation,
+                    shape="text",
+                    vertices=(_apply(matrix, _point(entity, 10)),),
                 )
             )
         if kind in ("SOLID", "TRACE", "3DFACE"):
@@ -585,7 +679,9 @@ class _Builder:
                 points = [points[0], points[1], points[3], points[2]]
             if points[2] == points[3]:
                 points = points[:3]
-            return polyline(points, closed=True)
+            return polyline(
+                points, closed=True, shape="polygon", vertices=points
+            )
         if kind == "INSERT":
             return self._insert(entity, matrix, layer, color, stack)
 

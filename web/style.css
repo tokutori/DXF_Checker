@@ -193,6 +193,39 @@ button.small {
   font-size: 0.88rem;
 }
 
+.measure-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 18px;
+  padding: 12px 18px;
+}
+
+.measure-title {
+  font-weight: 800;
+}
+
+.mode-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mode-button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.measure-result {
+  min-height: 1.5em;
+  margin: 6px 0 0;
+  color: #8a2be2;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .previews {
   display: grid;
   grid-template-columns: 1fr 1fr;

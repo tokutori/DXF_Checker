@@ -53,6 +53,18 @@
       </div>
     </section>
 
+    <section class="measure-toolbar card" aria-label="計測">
+      <span class="measure-title">計測</span>
+      <div class="mode-buttons" role="group" aria-label="計測モード">
+        <button type="button" class="secondary mode-button active" data-mode="move">移動</button>
+        <button type="button" class="secondary mode-button" data-mode="distance">距離</button>
+        <button type="button" class="secondary mode-button" data-mode="angle">角度</button>
+        <button type="button" class="secondary mode-button" data-mode="shape">形状</button>
+      </div>
+      <button id="clearMeasure" type="button" class="secondary">計測をクリア</button>
+      <span id="measureHint" class="hint">ドラッグで移動、ホイールで拡大縮小する。</span>
+    </section>
+
     <section class="previews" aria-label="プレビュー">
       <article class="card preview-card">
         <div class="preview-header">
@@ -62,6 +74,7 @@
         </div>
         <canvas id="canvasA"></canvas>
         <p id="statusA" class="preview-status"></p>
+        <p id="measureA" class="measure-result"></p>
       </article>
       <article class="card preview-card">
         <div class="preview-header">
@@ -71,6 +84,7 @@
         </div>
         <canvas id="canvasB"></canvas>
         <p id="statusB" class="preview-status"></p>
+        <p id="measureB" class="measure-result"></p>
       </article>
     </section>
 

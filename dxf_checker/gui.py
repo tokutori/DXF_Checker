@@ -10,8 +10,32 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from .compare import Options, compare, format_report
 from .dxf import DxfError, parse_document, read_bytes
+from .measure import (
+    SnapResult,
+    format_angle_result,
+    format_distance_result,
+    format_shape_result,
+    measure_angle,
+    measure_distance,
+    nearest_primitive,
+    primitive_metrics,
+    snap_point,
+)
 from .preview import Preview, ViewTransform, build_preview, fit_transform
 from .self_test import run_self_test
+
+MEASURE_MODES = (
+    ("move", "移動"),
+    ("distance", "距離"),
+    ("angle", "角度"),
+    ("shape", "形状"),
+)
+MEASURE_HINTS = {
+    "move": "ドラッグで移動、ホイールで拡大縮小する。",
+    "distance": "距離：プレビュー上で2点をクリックする。頂点・中心・中点・線分上へスナップする。",
+    "angle": "角度：始点、頂点、終点の順に3点をクリックする。",
+    "shape": "形状：線分・輪郭・円・円弧・楕円などの実体をクリックする。",
+}
 
 LAYER_PALETTE = (
     "#1971c2",
@@ -42,6 +66,11 @@ class PreviewPane(ttk.LabelFrame):
         self.auto_fit = True
         self.layer_colors: dict[str, str] = {}
         self._drag_start: tuple[int, int] | None = None
+        self._down_position: tuple[int, int] | None = None
+        self.mode = "move"
+        self.measure_points: list[SnapResult] = []
+        self.hover_snap: SnapResult | None = None
+        self.selected_primitive_index: int | None = None
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -70,6 +99,11 @@ class PreviewPane(ttk.LabelFrame):
         self.canvas.bind("<ButtonPress-1>", self._on_drag_start)
         self.canvas.bind("<B1-Motion>", self._on_drag)
         self.canvas.bind("<ButtonRelease-1>", self._on_drag_end)
+        self.canvas.bind("<Motion>", self._on_hover)
+        self.canvas.bind("<Leave>", self._on_leave)
+        self.canvas.bind(
+            "<Button-3>", lambda _event: self.clear_measurement()
+        )
         self.canvas.bind("<Double-Button-1>", lambda _event: self.fit())
         self.canvas.bind("<MouseWheel>", self._on_mouse_wheel)
         self.canvas.bind("<Button-4>", lambda event: self._zoom(event, 1.1))
@@ -77,6 +111,15 @@ class PreviewPane(ttk.LabelFrame):
 
         self.status = ttk.Label(self, text="", anchor="w", justify="left")
         self.status.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        self.measure_status = ttk.Label(
+            self,
+            text="",
+            anchor="w",
+            justify="left",
+            foreground="#8a2be2",
+            font=("", 10, "bold"),
+        )
+        self.measure_status.grid(row=3, column=0, sticky="ew", pady=(2, 0))
 
     def clear(self) -> None:
         self.preview = None
@@ -86,6 +129,10 @@ class PreviewPane(ttk.LabelFrame):
         self.message = self.empty_message
         self.message_color = "#868e96"
         self.status.config(text="", foreground="")
+        self.measure_points = []
+        self.selected_primitive_index = None
+        self.hover_snap = None
+        self.measure_status.config(text="")
         self._redraw()
 
     def set_preview(self, preview: Preview, filename: str) -> None:
@@ -119,6 +166,10 @@ class PreviewPane(ttk.LabelFrame):
         if preview.truncated_count:
             parts.append(f"描画上限超過 {preview.truncated_count} 件")
         self.status.config(text="｜".join(parts), foreground="")
+        self.measure_points = []
+        self.selected_primitive_index = None
+        self.hover_snap = None
+        self._update_measure_instruction()
         self.fit()
 
     def set_error(self, filename: str, error: Exception) -> None:
@@ -131,6 +182,114 @@ class PreviewPane(ttk.LabelFrame):
         self.status.config(
             text=f"{filename}｜読込エラー", foreground="#b00020"
         )
+        self.measure_points = []
+        self.selected_primitive_index = None
+        self.hover_snap = None
+        self.measure_status.config(text="")
+        self._redraw()
+
+    def set_mode(self, mode: str) -> None:
+        self.mode = mode
+        self.clear_measurement()
+
+    def clear_measurement(self) -> None:
+        self.measure_points = []
+        self.selected_primitive_index = None
+        self.hover_snap = None
+        self._update_measure_instruction()
+        self._redraw()
+
+    def _update_measure_instruction(self) -> None:
+        if self.preview is None:
+            self.measure_status.config(text="")
+        elif self.mode == "distance":
+            if len(self.measure_points) == 1:
+                snap = self.measure_points[0]
+                self.measure_status.config(
+                    text=(
+                        "距離：2点目をクリック"
+                        f"（P1 ({snap.point[0]:.3f}, {snap.point[1]:.3f})、"
+                        f"{snap.label}）"
+                    )
+                )
+            else:
+                self.measure_status.config(text="距離：1点目をクリック")
+        elif self.mode == "angle":
+            labels = ("始点をクリック", "頂点をクリック", "終点をクリック")
+            index = min(len(self.measure_points), 2)
+            self.measure_status.config(text=f"角度：{labels[index]}")
+        elif self.mode == "shape":
+            self.measure_status.config(text="形状：計測する実体をクリック")
+        else:
+            self.measure_status.config(text="")
+
+    def _snap_at(self, event: tk.Event) -> SnapResult | None:
+        if self.preview is None or self.transform is None:
+            return None
+        world = self.transform.inverse((event.x, event.y))
+        return snap_point(self.preview, world, 12 / self.transform.scale)
+
+    def _on_hover(self, event: tk.Event) -> None:
+        if self._drag_start is not None:
+            return
+        if self.mode == "move" or self.preview is None:
+            if self.hover_snap is not None:
+                self.hover_snap = None
+                self._redraw()
+            return
+        self.hover_snap = self._snap_at(event)
+        self._redraw()
+
+    def _on_leave(self, _event: tk.Event) -> None:
+        self.hover_snap = None
+        self._redraw()
+
+    def _handle_measure_click(self, event: tk.Event) -> None:
+        if self.preview is None or self.transform is None:
+            return
+        world = self.transform.inverse((event.x, event.y))
+        tolerance = 12 / self.transform.scale
+        if self.mode == "shape":
+            hit = nearest_primitive(self.preview, world, tolerance)
+            if hit is None:
+                self.selected_primitive_index = None
+                self.measure_status.config(
+                    text="形状：近くに実体が無い。拡大してクリックすること。"
+                )
+                self._redraw()
+                return
+            index, primitive, _dist = hit
+            self.selected_primitive_index = index
+            self.measure_points = []
+            self.measure_status.config(
+                text=format_shape_result(primitive_metrics(primitive))
+            )
+            self._redraw()
+            return
+
+        snap = snap_point(self.preview, world, tolerance)
+        required = 2 if self.mode == "distance" else 3
+        if len(self.measure_points) >= required:
+            self.measure_points = []
+        self.measure_points.append(snap)
+        self.selected_primitive_index = None
+        if len(self.measure_points) < required:
+            self._update_measure_instruction()
+            self._redraw()
+            return
+        points = [item.point for item in self.measure_points]
+        if self.mode == "distance":
+            self.measure_status.config(
+                text=format_distance_result(
+                    measure_distance(points[0], points[1])
+                )
+            )
+        elif self.mode == "angle":
+            self.measure_status.config(
+                text=format_angle_result(
+                    measure_angle(points[0], points[1], points[2])
+                )
+            )
         self._redraw()
 
     def fit(self) -> None:
@@ -146,6 +305,7 @@ class PreviewPane(ttk.LabelFrame):
 
     def _on_resize(self, event: tk.Event) -> None:
         self.status.config(wraplength=max(event.width, 1))
+        self.measure_status.config(wraplength=max(event.width, 1))
         if self.auto_fit:
             self.fit()
         else:
@@ -153,11 +313,19 @@ class PreviewPane(ttk.LabelFrame):
 
     def _on_drag_start(self, event: tk.Event) -> None:
         self._drag_start = (event.x, event.y)
+        self._down_position = (event.x, event.y)
         self.canvas.config(cursor="fleur")
 
     def _on_drag(self, event: tk.Event) -> None:
         if self._drag_start is None or self.transform is None:
             return
+        if self.mode != "move" and self._down_position is not None:
+            moved = math.hypot(
+                event.x - self._down_position[0],
+                event.y - self._down_position[1],
+            )
+            if moved <= 5:
+                return
         dx = event.x - self._drag_start[0]
         dy = event.y - self._drag_start[1]
         self._drag_start = (event.x, event.y)
@@ -169,9 +337,20 @@ class PreviewPane(ttk.LabelFrame):
         self.auto_fit = False
         self._redraw()
 
-    def _on_drag_end(self, _event: tk.Event) -> None:
+    def _on_drag_end(self, event: tk.Event) -> None:
+        was_click = (
+            self._down_position is not None
+            and math.hypot(
+                event.x - self._down_position[0],
+                event.y - self._down_position[1],
+            )
+            <= 5
+        )
         self._drag_start = None
+        self._down_position = None
         self.canvas.config(cursor="crosshair")
+        if was_click and self.mode != "move":
+            self._handle_measure_click(event)
 
     def _on_mouse_wheel(self, event: tk.Event) -> None:
         delta = getattr(event, "delta", 0)
@@ -259,6 +438,128 @@ class PreviewPane(ttk.LabelFrame):
                     angle=primitive.rotation,
                     font=("", size),
                 )
+        self._draw_measurement_overlay()
+
+    def _draw_measurement_overlay(self) -> None:
+        if self.transform is None or self.preview is None:
+            return
+        canvas = self.canvas
+        color = "#d6336c"
+        if self.selected_primitive_index is not None:
+            primitive = self.preview.primitives[
+                self.selected_primitive_index
+            ]
+            if primitive.kind == "polyline":
+                points = list(primitive.points)
+                if primitive.closed and len(points) > 1:
+                    points.append(points[0])
+                coords: list[float] = []
+                for point in points:
+                    coords.extend(self.transform.apply(point))
+                if len(coords) >= 4:
+                    canvas.create_line(*coords, fill=color, width=3)
+            elif primitive.points:
+                x, y = self.transform.apply(primitive.points[0])
+                self._draw_measure_marker(x, y, color, 7)
+            if primitive.center is not None:
+                x, y = self.transform.apply(primitive.center)
+                self._draw_measure_marker(x, y, color, 6)
+
+        points = [snap.point for snap in self.measure_points]
+        if len(points) >= 2:
+            if self.mode == "angle" and len(points) >= 3:
+                ordered = [points[0], points[1], points[2]]
+            else:
+                ordered = points
+            coords = []
+            for point in ordered:
+                coords.extend(self.transform.apply(point))
+            canvas.create_line(
+                *coords, fill=color, width=2.2, dash=(6, 4)
+            )
+        for index, point in enumerate(points):
+            x, y = self.transform.apply(point)
+            self._draw_measure_marker(x, y, color, 6)
+            self._draw_measure_label(f"P{index + 1}", x + 9, y - 9, color)
+        if self.mode == "distance" and len(points) == 2:
+            result = measure_distance(points[0], points[1])
+            midpoint = (
+                (points[0][0] + points[1][0]) / 2,
+                (points[0][1] + points[1][1]) / 2,
+            )
+            x, y = self.transform.apply(midpoint)
+            self._draw_measure_label(
+                f"{result['distance']:.3f}", x, y - 12, color, centered=True
+            )
+        if self.mode == "angle" and len(points) == 3:
+            result = measure_angle(points[0], points[1], points[2])
+            vx, vy = self.transform.apply(points[1])
+            self._draw_measure_label(
+                f"{result['angle_deg']:.3f}°",
+                vx,
+                vy - 42,
+                color,
+                centered=True,
+            )
+        if self.hover_snap is not None and self.mode != "move":
+            x, y = self.transform.apply(self.hover_snap.point)
+            hover_color = "#7048e8"
+            self._draw_measure_marker(x, y, hover_color, 7)
+            self._draw_measure_label(
+                (
+                    f"{self.hover_snap.label} "
+                    f"({self.hover_snap.point[0]:.3f}, "
+                    f"{self.hover_snap.point[1]:.3f})"
+                ),
+                x + 10,
+                y + 16,
+                hover_color,
+            )
+
+    def _draw_measure_marker(
+        self, x: float, y: float, color: str, radius: float
+    ) -> None:
+        canvas = self.canvas
+        canvas.create_oval(
+            x - radius,
+            y - radius,
+            x + radius,
+            y + radius,
+            fill="#ffffff",
+            outline=color,
+            width=2,
+        )
+        canvas.create_line(x - radius, y, x + radius, y, fill=color, width=2)
+        canvas.create_line(x, y - radius, x, y + radius, fill=color, width=2)
+
+    def _draw_measure_label(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        color: str,
+        centered: bool = False,
+    ) -> None:
+        canvas = self.canvas
+        item = canvas.create_text(
+            x,
+            y,
+            text=text,
+            fill=color,
+            anchor="center" if centered else "w",
+            font=("", 11, "bold"),
+        )
+        bbox = canvas.bbox(item)
+        if bbox is not None:
+            rect = canvas.create_rectangle(
+                bbox[0] - 5,
+                bbox[1] - 2,
+                bbox[2] + 5,
+                bbox[3] + 2,
+                fill="#ffffff",
+                outline=color,
+            )
+            canvas.tag_raise(item, rect)
 
     def _draw_point(self, x: float, y: float, color: str) -> None:
         radius = 3.5
@@ -336,8 +637,8 @@ class App(tk.Tk):
         frame = ttk.Frame(self, padding=12)
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(5, weight=3)
-        frame.rowconfigure(7, weight=2)
+        frame.rowconfigure(6, weight=3)
+        frame.rowconfigure(8, weight=2)
 
         self._file_row(frame, 0, "DXF A", self.path_a, "a")
         self._file_row(frame, 1, "DXF B", self.path_b, "b")
@@ -370,7 +671,7 @@ class App(tk.Tk):
 
         previews = ttk.Frame(frame)
         previews.grid(
-            row=5, column=0, columnspan=3, sticky="nsew", pady=4
+            row=6, column=0, columnspan=3, sticky="nsew", pady=4
         )
         previews.columnconfigure(0, weight=1, uniform="preview")
         previews.columnconfigure(1, weight=1, uniform="preview")
@@ -390,15 +691,41 @@ class App(tk.Tk):
         self.previews = {"a": self.preview_a, "b": self.preview_b}
         self.path_vars = {"a": self.path_a, "b": self.path_b}
 
+        measure_bar = ttk.Frame(frame)
+        measure_bar.grid(
+            row=5, column=0, columnspan=3, sticky="ew", pady=(8, 2)
+        )
+        ttk.Label(measure_bar, text="計測", font=("", 11, "bold")).pack(
+            side="left", padx=(0, 10)
+        )
+        self.measure_mode = tk.StringVar(value="move")
+        for mode, label in MEASURE_MODES:
+            ttk.Radiobutton(
+                measure_bar,
+                text=label,
+                value=mode,
+                variable=self.measure_mode,
+                command=self._on_measure_mode_changed,
+            ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            measure_bar,
+            text="計測をクリア",
+            command=self._clear_measurements,
+        ).pack(side="left", padx=(8, 12))
+        self.measure_hint = ttk.Label(
+            measure_bar, text=MEASURE_HINTS["move"], foreground="#68707a"
+        )
+        self.measure_hint.pack(side="left")
+
         self.verdict = tk.Label(
             frame, text="ファイルを選択して「判定する」を押すこと。",
             font=("", 14, "bold"), anchor="w",
         )
-        self.verdict.grid(row=6, column=0, columnspan=3, sticky="we", pady=4)
+        self.verdict.grid(row=7, column=0, columnspan=3, sticky="we", pady=4)
 
         self.output = scrolledtext.ScrolledText(frame, wrap="none", height=9)
         self.output.grid(
-            row=7, column=0, columnspan=3, sticky="nsew", pady=4
+            row=8, column=0, columnspan=3, sticky="nsew", pady=4
         )
 
         for side, variable in self.path_vars.items():
@@ -406,6 +733,16 @@ class App(tk.Tk):
                 "write",
                 lambda *_args, side=side: self._schedule_preview(side),
             )
+
+    def _on_measure_mode_changed(self) -> None:
+        mode = self.measure_mode.get()
+        self.measure_hint.config(text=MEASURE_HINTS[mode])
+        for pane in self.previews.values():
+            pane.set_mode(mode)
+
+    def _clear_measurements(self) -> None:
+        for pane in self.previews.values():
+            pane.clear_measurement()
 
     def _file_row(self, frame, row, label, variable, side) -> None:
         ttk.Label(frame, text=label).grid(

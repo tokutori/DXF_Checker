@@ -12,6 +12,7 @@ on:
       - 'dxf_checker/preview.py'
       - 'dxf_checker/web_api.py'
       - 'tests/test_web_api.py'
+      - 'tests/test_measure.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

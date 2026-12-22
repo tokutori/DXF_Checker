@@ -55,11 +55,261 @@ function fitTransform(bounds, width, height, padding = 18) {
   };
 }
 
+const MEASURE_HINTS = {
+  move: "ドラッグで移動、ホイールで拡大縮小する。",
+  distance: "距離：プレビュー上で2点をクリックする。頂点・中心・中点・線分上へスナップする。",
+  angle: "角度：始点、頂点、終点の順に3点をクリックする。",
+  shape: "形状：線分・輪郭・円・円弧・楕円などの実体をクリックする。",
+};
+const SNAP_LABELS = {
+  vertex: "頂点",
+  center: "中心",
+  midpoint: "中点",
+  segment: "線分上",
+  free: "自由点",
+};
+const SHAPE_LABELS = {
+  line: "線分",
+  polyline: "ポリライン",
+  circle: "円",
+  arc: "円弧",
+  ellipse: "楕円",
+  spline: "スプライン",
+  polygon: "閉じた輪郭",
+  point: "点",
+  text: "文字",
+};
+
+function pointDistance(p1, p2) {
+  return Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+}
+
+function fmt(value) {
+  return Number(value).toFixed(3);
+}
+
+function pointText(point) {
+  return `(${fmt(point[0])}, ${fmt(point[1])})`;
+}
+
+function primitiveSegments(primitive) {
+  if (primitive.kind !== "polyline" || primitive.points.length < 2) return [];
+  const segments = [];
+  for (let i = 0; i < primitive.points.length - 1; i += 1) {
+    segments.push([primitive.points[i], primitive.points[i + 1]]);
+  }
+  if (primitive.closed) {
+    const first = primitive.points[0];
+    const last = primitive.points[primitive.points.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) segments.push([last, first]);
+  }
+  return segments;
+}
+
+function projection(point, start, end) {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return { point: start, distance: pointDistance(point, start) };
+  const ratio = Math.max(0, Math.min(1,
+    ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSq));
+  const projected = [start[0] + ratio * dx, start[1] + ratio * dy];
+  return { point: projected, distance: pointDistance(point, projected) };
+}
+
+function snapPoint(preview, world, tolerance) {
+  if (!preview) return { point: world, kind: "free" };
+  const exact = [];
+  preview.primitives.forEach((primitive, index) => {
+    for (const vertex of primitive.vertices || []) {
+      exact.push({ distance: pointDistance(world, vertex), point: vertex, kind: "vertex", primitiveIndex: index });
+    }
+    if (primitive.center) {
+      exact.push({ distance: pointDistance(world, primitive.center), point: primitive.center, kind: "center", primitiveIndex: index });
+    }
+    if ((primitive.kind === "point" || primitive.kind === "text") && primitive.points.length) {
+      exact.push({ distance: pointDistance(world, primitive.points[0]), point: primitive.points[0], kind: "vertex", primitiveIndex: index });
+    }
+  });
+  const exactHit = exact.filter((item) => item.distance <= tolerance)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (exactHit) return exactHit;
+
+  const midpoints = [];
+  const projections = [];
+  preview.primitives.forEach((primitive, index) => {
+    const useMidpoints = ["line", "polyline", "polygon", ""].includes(primitive.shape || "");
+    primitiveSegments(primitive).forEach(([start, end], segmentIndex) => {
+      if (useMidpoints) {
+        const midpoint = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
+        midpoints.push({ distance: pointDistance(world, midpoint), point: midpoint, kind: "midpoint", primitiveIndex: index, segmentIndex });
+      }
+      const projected = projection(world, start, end);
+      projections.push({ distance: projected.distance, point: projected.point, kind: "segment", primitiveIndex: index, segmentIndex });
+    });
+  });
+  const midpointHit = midpoints.filter((item) => item.distance <= tolerance)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (midpointHit) return midpointHit;
+  const projectionHit = projections.filter((item) => item.distance <= tolerance)
+    .sort((a, b) => a.distance - b.distance)[0];
+  if (projectionHit) return projectionHit;
+  return { point: world, kind: "free" };
+}
+
+function nearestPrimitive(preview, world, tolerance) {
+  if (!preview) return null;
+  let best = null;
+  preview.primitives.forEach((primitive, index) => {
+    const distances = primitiveSegments(primitive)
+      .map(([start, end]) => projection(world, start, end).distance);
+    if ((primitive.kind === "point" || primitive.kind === "text") && primitive.points.length) {
+      distances.push(pointDistance(world, primitive.points[0]));
+    }
+    if (primitive.center) distances.push(pointDistance(world, primitive.center));
+    if (!distances.length) return;
+    const dist = Math.min(...distances);
+    if (!best || dist < best.distance) best = { index, primitive, distance: dist };
+  });
+  return best && best.distance <= tolerance ? best : null;
+}
+
+function polylineLength(points, closed = false) {
+  let total = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    total += pointDistance(points[i], points[i + 1]);
+  }
+  if (closed && points.length > 1) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) total += pointDistance(last, first);
+  }
+  return total;
+}
+
+function boundsMetrics(points) {
+  if (!points.length) return { width: 0, height: 0 };
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return {
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+  };
+}
+
+function primitiveMetrics(primitive) {
+  const shape = primitive.shape || primitive.kind;
+  const metrics = { shape, layer: primitive.layer, ...boundsMetrics(primitive.points) };
+  if (shape === "circle" && primitive.radius > 0) {
+    const radius = primitive.radius;
+    Object.assign(metrics, {
+      center: primitive.center,
+      radius,
+      diameter: radius * 2,
+      circumference: 2 * Math.PI * radius,
+      area: Math.PI * radius * radius,
+    });
+  } else if (shape === "arc" && primitive.radius > 0) {
+    const radius = primitive.radius;
+    const sweep = primitive.sweep_deg || 0;
+    Object.assign(metrics, {
+      center: primitive.center,
+      radius,
+      arcLength: radius * sweep * Math.PI / 180,
+      chord: 2 * radius * Math.sin(sweep * Math.PI / 360),
+      sweepDeg: sweep,
+    });
+  } else if (shape === "ellipse" && primitive.radii) {
+    const [major, minor] = primitive.radii;
+    const ratio = (primitive.sweep_deg || 360) / 360;
+    const circumference = Math.PI * (
+      3 * (major + minor)
+      - Math.sqrt((3 * major + minor) * (major + 3 * minor))
+    );
+    Object.assign(metrics, {
+      center: primitive.center,
+      majorDiameter: major * 2,
+      minorDiameter: minor * 2,
+      circumference: circumference * ratio,
+      area: Math.PI * major * minor * ratio,
+    });
+  } else if (primitive.closed && primitive.points.length >= 3) {
+    const ring = [...primitive.points];
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+    let twiceArea = 0;
+    let centroidX = 0;
+    let centroidY = 0;
+    for (let i = 0; i < ring.length - 1; i += 1) {
+      const [x1, y1] = ring[i];
+      const [x2, y2] = ring[i + 1];
+      const cross = x1 * y2 - x2 * y1;
+      twiceArea += cross;
+      centroidX += (x1 + x2) * cross;
+      centroidY += (y1 + y2) * cross;
+    }
+    const centroid = Math.abs(twiceArea) > 1e-12
+      ? [centroidX / (3 * twiceArea), centroidY / (3 * twiceArea)]
+      : [
+          primitive.points.reduce((sum, p) => sum + p[0], 0) / primitive.points.length,
+          primitive.points.reduce((sum, p) => sum + p[1], 0) / primitive.points.length,
+        ];
+    Object.assign(metrics, {
+      perimeter: polylineLength(primitive.points, true),
+      area: Math.abs(twiceArea) / 2,
+      centroid,
+    });
+  } else if (primitive.kind === "polyline") {
+    const first = primitive.points[0];
+    const last = primitive.points[primitive.points.length - 1];
+    Object.assign(metrics, {
+      length: polylineLength(primitive.points),
+      endpointDistance: primitive.points.length >= 2 ? pointDistance(first, last) : 0,
+      angleDeg: primitive.points.length >= 2
+        ? Math.atan2(last[1] - first[1], last[0] - first[0]) * 180 / Math.PI
+        : 0,
+    });
+  } else if (primitive.points.length) {
+    metrics.point = primitive.points[0];
+  }
+  return metrics;
+}
+
+function formatShapeResult(metrics) {
+  const parts = [SHAPE_LABELS[metrics.shape] || metrics.shape, `レイヤ ${metrics.layer}`];
+  if (metrics.shape === "circle" && metrics.radius) {
+    parts.push(`中心 ${pointText(metrics.center)}`, `半径 ${fmt(metrics.radius)}`,
+      `直径 ${fmt(metrics.diameter)}`, `円周 ${fmt(metrics.circumference)}`,
+      `面積 ${fmt(metrics.area)}`);
+  } else if (metrics.shape === "arc" && metrics.radius) {
+    parts.push(`中心 ${pointText(metrics.center)}`, `半径 ${fmt(metrics.radius)}`,
+      `弧長 ${fmt(metrics.arcLength)}`, `弦長 ${fmt(metrics.chord)}`,
+      `中心角 ${fmt(metrics.sweepDeg)}°`);
+  } else if (metrics.shape === "ellipse" && metrics.majorDiameter) {
+    parts.push(`中心 ${pointText(metrics.center)}`, `長径 ${fmt(metrics.majorDiameter)}`,
+      `短径 ${fmt(metrics.minorDiameter)}`, `周長(近似) ${fmt(metrics.circumference)}`,
+      `面積 ${fmt(metrics.area)}`);
+  } else if (metrics.area !== undefined && metrics.perimeter !== undefined) {
+    parts.push(`周長 ${fmt(metrics.perimeter)}`, `面積 ${fmt(metrics.area)}`,
+      `重心 ${pointText(metrics.centroid)}`,
+      `範囲 ${fmt(metrics.width)} × ${fmt(metrics.height)}`);
+  } else if (metrics.length !== undefined) {
+    parts.push(`長さ ${fmt(metrics.length)}`, `端点間 ${fmt(metrics.endpointDistance)}`,
+      `角度 ${fmt(metrics.angleDeg)}°`,
+      `範囲 ${fmt(metrics.width)} × ${fmt(metrics.height)}`);
+  } else if (metrics.point) {
+    parts.push(`座標 ${pointText(metrics.point)}`);
+  }
+  return parts.join("｜");
+}
+
 class PreviewPane {
-  constructor(canvasId, statusId, emptyMessage) {
+  constructor(canvasId, statusId, measureId, emptyMessage) {
     this.canvas = document.getElementById(canvasId);
     this.ctx = this.canvas.getContext("2d");
     this.status = document.getElementById(statusId);
+    this.measureResult = document.getElementById(measureId);
     this.emptyMessage = emptyMessage;
     this.message = emptyMessage;
     this.messageColor = "#868e96";
@@ -68,26 +318,60 @@ class PreviewPane {
     this.autoFit = true;
     this.layerColors = new Map();
     this.dragStart = null;
+    this.downPosition = null;
+    this.mode = "move";
+    this.measurePoints = [];
+    this.hoverSnap = null;
+    this.selectedPrimitiveIndex = null;
 
     this.canvas.addEventListener("pointerdown", (event) => {
       this.dragStart = { x: event.offsetX, y: event.offsetY };
+      this.downPosition = { x: event.offsetX, y: event.offsetY };
       this.canvas.setPointerCapture(event.pointerId);
       this.canvas.style.cursor = "grabbing";
     });
     this.canvas.addEventListener("pointermove", (event) => {
-      if (!this.dragStart || !this.transform) return;
+      if (!this.dragStart) {
+        this.updateHover(event);
+        return;
+      }
+      if (!this.transform) return;
+      const moved = Math.hypot(
+        event.offsetX - this.downPosition.x,
+        event.offsetY - this.downPosition.y,
+      );
+      if (this.mode !== "move" && moved <= 5) return;
       this.transform.offsetX += event.offsetX - this.dragStart.x;
       this.transform.offsetY += event.offsetY - this.dragStart.y;
       this.dragStart = { x: event.offsetX, y: event.offsetY };
       this.autoFit = false;
       this.draw();
     });
-    const endDrag = () => {
+    const endDrag = (event) => {
+      const wasClick = this.downPosition
+        && Math.hypot(
+          event.offsetX - this.downPosition.x,
+          event.offsetY - this.downPosition.y,
+        ) <= 5;
       this.dragStart = null;
+      this.downPosition = null;
       this.canvas.style.cursor = "crosshair";
+      if (wasClick && this.mode !== "move") this.handleMeasureClick(event);
     };
     this.canvas.addEventListener("pointerup", endDrag);
-    this.canvas.addEventListener("pointercancel", endDrag);
+    this.canvas.addEventListener("pointercancel", () => {
+      this.dragStart = null;
+      this.downPosition = null;
+      this.canvas.style.cursor = "crosshair";
+    });
+    this.canvas.addEventListener("pointerleave", () => {
+      this.hoverSnap = null;
+      this.draw();
+    });
+    this.canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      this.clearMeasurement();
+    });
     this.canvas.addEventListener("wheel", (event) => {
       event.preventDefault();
       if (!this.transform) return;
@@ -111,6 +395,10 @@ class PreviewPane {
     this.messageColor = "#868e96";
     this.status.textContent = "";
     this.status.classList.remove("error");
+    this.measurePoints = [];
+    this.selectedPrimitiveIndex = null;
+    this.hoverSnap = null;
+    this.measureResult.textContent = "";
     this.draw();
   }
 
@@ -139,6 +427,10 @@ class PreviewPane {
     if (preview.truncated_count) parts.push(`描画上限超過 ${preview.truncated_count} 件`);
     this.status.textContent = parts.join("｜");
     this.status.classList.remove("error");
+    this.measurePoints = [];
+    this.selectedPrimitiveIndex = null;
+    this.hoverSnap = null;
+    this.updateMeasureInstruction();
     this.fit();
   }
 
@@ -151,6 +443,112 @@ class PreviewPane {
     this.messageColor = "#b00020";
     this.status.textContent = `${filename}｜読込エラー`;
     this.status.classList.add("error");
+    this.measurePoints = [];
+    this.selectedPrimitiveIndex = null;
+    this.hoverSnap = null;
+    this.measureResult.textContent = "";
+    this.draw();
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.clearMeasurement();
+  }
+
+  clearMeasurement() {
+    this.measurePoints = [];
+    this.selectedPrimitiveIndex = null;
+    this.hoverSnap = null;
+    this.updateMeasureInstruction();
+    this.draw();
+  }
+
+  updateMeasureInstruction() {
+    if (!this.preview) {
+      this.measureResult.textContent = "";
+    } else if (this.mode === "distance") {
+      this.measureResult.textContent = this.measurePoints.length === 1
+        ? `距離：2点目をクリック（P1 ${pointText(this.measurePoints[0].point)}、${SNAP_LABELS[this.measurePoints[0].kind]}）`
+        : "距離：1点目をクリック";
+    } else if (this.mode === "angle") {
+      const labels = ["始点をクリック", "頂点をクリック", "終点をクリック"];
+      this.measureResult.textContent = `角度：${labels[this.measurePoints.length] || labels[0]}`;
+    } else if (this.mode === "shape") {
+      this.measureResult.textContent = "形状：計測する実体をクリック";
+    } else {
+      this.measureResult.textContent = "";
+    }
+  }
+
+  snapAt(event) {
+    if (!this.preview || !this.transform) return null;
+    const world = this.inverse(event.offsetX, event.offsetY);
+    return snapPoint(this.preview, world, 12 / this.transform.scale);
+  }
+
+  updateHover(event) {
+    if (this.mode === "move" || !this.preview) {
+      if (this.hoverSnap) {
+        this.hoverSnap = null;
+        this.draw();
+      }
+      return;
+    }
+    this.hoverSnap = this.snapAt(event);
+    this.draw();
+  }
+
+  handleMeasureClick(event) {
+    if (!this.preview || !this.transform) return;
+    const world = this.inverse(event.offsetX, event.offsetY);
+    const tolerance = 12 / this.transform.scale;
+    if (this.mode === "shape") {
+      const hit = nearestPrimitive(this.preview, world, tolerance);
+      if (!hit) {
+        this.selectedPrimitiveIndex = null;
+        this.measureResult.textContent = "形状：近くに実体が無い。拡大してクリックすること。";
+        this.draw();
+        return;
+      }
+      this.selectedPrimitiveIndex = hit.index;
+      this.measurePoints = [];
+      this.measureResult.textContent = formatShapeResult(primitiveMetrics(hit.primitive));
+      this.draw();
+      return;
+    }
+
+    const snap = snapPoint(this.preview, world, tolerance);
+    const required = this.mode === "distance" ? 2 : 3;
+    if (this.measurePoints.length >= required) this.measurePoints = [];
+    this.measurePoints.push(snap);
+    this.selectedPrimitiveIndex = null;
+    if (this.measurePoints.length < required) {
+      this.updateMeasureInstruction();
+      this.draw();
+      return;
+    }
+    if (this.mode === "distance") {
+      const [p1, p2] = this.measurePoints.map((item) => item.point);
+      const dx = p2[0] - p1[0];
+      const dy = p2[1] - p1[1];
+      const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+      this.measureResult.textContent =
+        `距離 ${fmt(Math.hypot(dx, dy))}｜ΔX ${fmt(dx)}｜ΔY ${fmt(dy)}｜`
+        + `角度 ${fmt(angle)}°｜P1 ${pointText(p1)} → P2 ${pointText(p2)}`;
+    } else if (this.mode === "angle") {
+      const [p1, vertex, p3] = this.measurePoints.map((item) => item.point);
+      const v1 = [p1[0] - vertex[0], p1[1] - vertex[1]];
+      const v2 = [p3[0] - vertex[0], p3[1] - vertex[1]];
+      const length1 = Math.hypot(...v1);
+      const length2 = Math.hypot(...v2);
+      const cosine = length1 && length2
+        ? Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (length1 * length2)))
+        : 1;
+      const angle = Math.acos(cosine) * 180 / Math.PI;
+      this.measureResult.textContent =
+        `角度 ${fmt(angle)}°｜腕1 ${fmt(length1)}｜腕2 ${fmt(length2)}｜`
+        + `頂点 ${pointText(vertex)}`;
+    }
     this.draw();
   }
 
@@ -269,6 +667,131 @@ class PreviewPane {
         ctx.restore();
       }
     }
+    this.drawMeasurementOverlay();
+  }
+
+  drawMeasurementOverlay() {
+    const ctx = this.ctx;
+    const color = "#d6336c";
+    if (this.selectedPrimitiveIndex !== null && this.preview) {
+      const primitive = this.preview.primitives[this.selectedPrimitiveIndex];
+      if (primitive?.kind === "polyline") {
+        const points = [...primitive.points];
+        if (primitive.closed && points.length > 1) points.push(points[0]);
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          const [x, y] = this.apply(point);
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else if (primitive?.points?.length) {
+        const [x, y] = this.apply(primitive.points[0]);
+        this.drawMeasureMarker(x, y, color, 7);
+      }
+      if (primitive?.center) {
+        const [x, y] = this.apply(primitive.center);
+        this.drawMeasureMarker(x, y, color, 6);
+      }
+    }
+
+    const points = this.measurePoints.map((item) => item.point);
+    if (points.length >= 2) {
+      ctx.beginPath();
+      if (this.mode === "angle" && points.length >= 3) {
+        const [p1, vertex, p3] = points.map((point) => this.apply(point));
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(vertex[0], vertex[1]);
+        ctx.lineTo(p3[0], p3[1]);
+      } else {
+        points.forEach((point, index) => {
+          const [x, y] = this.apply(point);
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    points.forEach((point, index) => {
+      const [x, y] = this.apply(point);
+      this.drawMeasureMarker(x, y, color, 6);
+      this.drawMeasureLabel(`P${index + 1}`, x + 9, y - 9, color);
+    });
+    if (this.mode === "distance" && points.length === 2) {
+      const midpoint = [(points[0][0] + points[1][0]) / 2,
+        (points[0][1] + points[1][1]) / 2];
+      const [x, y] = this.apply(midpoint);
+      this.drawMeasureLabel(fmt(pointDistance(points[0], points[1])), x, y - 12, color, true);
+    }
+    if (this.mode === "angle" && points.length === 3) {
+      const [p1, vertex, p3] = points;
+      const v1 = [p1[0] - vertex[0], p1[1] - vertex[1]];
+      const v2 = [p3[0] - vertex[0], p3[1] - vertex[1]];
+      const length1 = Math.hypot(...v1);
+      const length2 = Math.hypot(...v2);
+      if (length1 && length2) {
+        const cosine = Math.max(-1, Math.min(1,
+          (v1[0] * v2[0] + v1[1] * v2[1]) / (length1 * length2)));
+        const angle = Math.acos(cosine) * 180 / Math.PI;
+        const [vx, vy] = this.apply(vertex);
+        const [x1, y1] = this.apply(p1);
+        const [x3, y3] = this.apply(p3);
+        ctx.beginPath();
+        ctx.arc(vx, vy, 30, Math.atan2(y1 - vy, x1 - vx),
+          Math.atan2(y3 - vy, x3 - vx));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        this.drawMeasureLabel(`${fmt(angle)}°`, vx, vy - 42, color, true);
+      }
+    }
+    if (this.hoverSnap && this.mode !== "move") {
+      const [x, y] = this.apply(this.hoverSnap.point);
+      this.drawMeasureMarker(x, y, "#7048e8", 7);
+      this.drawMeasureLabel(
+        `${SNAP_LABELS[this.hoverSnap.kind]} ${pointText(this.hoverSnap.point)}`,
+        x + 10, y + 16, "#7048e8",
+      );
+    }
+  }
+
+  drawMeasureMarker(x, y, color, radius) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - radius, y);
+    ctx.lineTo(x + radius, y);
+    ctx.moveTo(x, y - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.stroke();
+  }
+
+  drawMeasureLabel(text, x, y, color, centered = false) {
+    const ctx = this.ctx;
+    ctx.font = "bold 13px sans-serif";
+    const width = ctx.measureText(text).width + 10;
+    const left = centered ? x - width / 2 : x;
+    ctx.fillStyle = "rgb(255 255 255 / 0.92)";
+    ctx.fillRect(left, y - 11, width, 20);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left, y - 11, width, 20);
+    ctx.fillStyle = color;
+    ctx.textAlign = centered ? "center" : "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, centered ? x : left + 5, y);
   }
 
   drawPoint(x, y, color) {
@@ -334,8 +857,8 @@ class PreviewPane {
 }
 
 const panes = {
-  a: new PreviewPane("canvasA", "statusA", "DXF A を選択するとプレビューを表示する。"),
-  b: new PreviewPane("canvasB", "statusB", "DXF B を選択するとプレビューを表示する。"),
+  a: new PreviewPane("canvasA", "statusA", "measureA", "DXF A を選択するとプレビューを表示する。"),
+  b: new PreviewPane("canvasB", "statusB", "measureB", "DXF B を選択するとプレビューを表示する。"),
 };
 
 function errorMessage(error) {
@@ -484,6 +1007,21 @@ for (const side of ["a", "b"]) {
   });
 }
 
+for (const button of document.querySelectorAll(".mode-button")) {
+  button.addEventListener("click", () => {
+    const mode = button.dataset.mode;
+    for (const item of document.querySelectorAll(".mode-button")) {
+      item.classList.toggle("active", item === button);
+    }
+    document.getElementById("measureHint").textContent = MEASURE_HINTS[mode];
+    panes.a.setMode(mode);
+    panes.b.setMode(mode);
+  });
+}
+document.getElementById("clearMeasure").addEventListener("click", () => {
+  panes.a.clearMeasurement();
+  panes.b.clearMeasurement();
+});
 document.getElementById("fitA").addEventListener("click", () => panes.a.fit());
 document.getElementById("fitB").addEventListener("click", () => panes.b.fit());
 elements.judgeBtn.addEventListener("click", judge);
