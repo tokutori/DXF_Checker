@@ -21,6 +21,7 @@ const elements = {
   ignoreAttrs: document.getElementById("ignoreAttrs"),
   judgeBtn: document.getElementById("judgeBtn"),
   sampleBtn: document.getElementById("sampleBtn"),
+  resultSection: document.getElementById("resultSection"),
   verdict: document.getElementById("verdict"),
   report: document.getElementById("report"),
 };
@@ -876,6 +877,7 @@ function errorMessage(error) {
 function setVerdict(text, className = "") {
   elements.verdict.textContent = text;
   elements.verdict.className = `verdict ${className}`.trim();
+  elements.resultSection.hidden = !text;
 }
 
 function updateJudgeButton() {
@@ -887,7 +889,7 @@ function updateJudgeButton() {
 }
 
 function resetResult() {
-  setVerdict("DXF A と DXF B を選択すること。");
+  setVerdict("");
   elements.report.textContent = "";
 }
 

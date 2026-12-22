@@ -280,6 +280,10 @@ canvas {
   padding: 18px;
 }
 
+.result[hidden] {
+  display: none;
+}
+
 .verdict {
   margin: 0;
   font-size: 1.35rem;
@@ -309,11 +313,6 @@ pre {
 
 pre:empty {
   display: none;
-}
-
-footer {
-  color: var(--muted);
-  font-size: 0.9rem;
 }
 
 @media (max-width: 820px) {

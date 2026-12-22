@@ -91,14 +91,10 @@
       </article>
     </section>
 
-    <section class="card result" aria-label="判定結果">
-      <p id="verdict" class="verdict">DXF A と DXF B を選択すること。</p>
+    <section id="resultSection" class="card result" aria-label="判定結果" hidden>
+      <p id="verdict" class="verdict"></p>
       <pre id="report"></pre>
     </section>
-
-    <footer>
-      <p>ASCII DXF のみ対応。HATCH、DIMENSION 等はプレビュー未対応として件数を表示する。初回は Pyodide ランタイムの読み込みに時間がかかる場合がある。<a href="https://github.com/tokutori/DXF_Checker">GitHub リポジトリ</a>／<a href="https://github.com/tokutori/DXF_Checker/releases">ローカル版ダウンロード</a></p>
-    </footer>
   </main>
 
   <script src="./app.js"></script>
