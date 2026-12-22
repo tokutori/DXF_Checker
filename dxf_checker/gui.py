@@ -71,6 +71,7 @@ class PreviewPane(ttk.LabelFrame):
         self.measure_points: list[SnapResult] = []
         self.hover_snap: SnapResult | None = None
         self.selected_primitive_index: int | None = None
+        self.dark = False
 
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -78,11 +79,12 @@ class PreviewPane(ttk.LabelFrame):
         header = ttk.Frame(self)
         header.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         header.columnconfigure(0, weight=1)
-        ttk.Label(
+        self.header_hint = ttk.Label(
             header,
             text="ホイール：拡大縮小　ドラッグ：移動",
             foreground="#868e96",
-        ).grid(row=0, column=0, sticky="w")
+        )
+        self.header_hint.grid(row=0, column=0, sticky="w")
         ttk.Button(header, text="全体表示", command=self.fit).grid(
             row=0, column=1, sticky="e"
         )
@@ -128,7 +130,7 @@ class PreviewPane(ttk.LabelFrame):
         self.layer_colors = {}
         self.message = self.empty_message
         self.message_color = "#868e96"
-        self.status.config(text="", foreground="")
+        self.status.config(text="", foreground="#f2f2f2" if self.dark else "#17202a")
         self.measure_points = []
         self.selected_primitive_index = None
         self.hover_snap = None
@@ -165,7 +167,7 @@ class PreviewPane(ttk.LabelFrame):
             parts.append(f"非表示 {preview.hidden_count} 件")
         if preview.truncated_count:
             parts.append(f"描画上限超過 {preview.truncated_count} 件")
-        self.status.config(text="｜".join(parts), foreground="")
+        self.status.config(text="｜".join(parts), foreground="#f2f2f2" if self.dark else "#17202a")
         self.measure_points = []
         self.selected_primitive_index = None
         self.hover_snap = None
@@ -198,6 +200,31 @@ class PreviewPane(ttk.LabelFrame):
         self.hover_snap = None
         self._update_measure_instruction()
         self._redraw()
+
+    def set_theme(self, dark: bool) -> None:
+        self.dark = dark
+        self.canvas.config(
+            background="#000000" if dark else "#ffffff",
+            highlightbackground="#333333" if dark else "#ced4da",
+        )
+        self.header_hint.config(
+            foreground="#b8b8b8" if dark else "#868e96"
+        )
+        if "読込エラー" not in self.status.cget("text"):
+            self.status.config(foreground="#f2f2f2" if dark else "#17202a")
+        self.measure_status.config(
+            foreground="#c084fc" if dark else "#8a2be2"
+        )
+        self._redraw()
+
+    def _theme_color(self, color: str) -> str:
+        if not self.dark:
+            return color
+        if color == "#212529":
+            return "#f1f3f5"
+        if color == "#868e96":
+            return "#adb5bd"
+        return color
 
     def _update_measure_instruction(self) -> None:
         if self.preview is None:
@@ -390,7 +417,7 @@ class PreviewPane(ttk.LabelFrame):
                 width / 2,
                 height / 2,
                 text=self.message,
-                fill=self.message_color,
+                fill=self._theme_color(self.message_color),
                 justify="center",
                 width=max(width - 32, 1),
             )
@@ -400,8 +427,9 @@ class PreviewPane(ttk.LabelFrame):
 
         self._draw_grid(width, height)
         for primitive in self.preview.primitives:
-            color = primitive.color or self.layer_colors.get(
-                primitive.layer, "#212529"
+            color = self._theme_color(
+                primitive.color
+                or self.layer_colors.get(primitive.layer, "#212529")
             )
             if primitive.kind == "polyline":
                 points = list(primitive.points)
@@ -525,7 +553,7 @@ class PreviewPane(ttk.LabelFrame):
             y - radius,
             x + radius,
             y + radius,
-            fill="#ffffff",
+            fill="#000000" if self.dark else "#ffffff",
             outline=color,
             width=2,
         )
@@ -571,7 +599,7 @@ class PreviewPane(ttk.LabelFrame):
                 bbox[1] - 2,
                 bbox[2] + 5,
                 bbox[3] + 2,
-                fill="#ffffff",
+                fill="#000000" if self.dark else "#ffffff",
                 outline=color,
             )
             canvas.tag_raise(item, rect)
@@ -618,7 +646,7 @@ class PreviewPane(ttk.LabelFrame):
                 0,
                 x,
                 height,
-                fill="#adb5bd" if is_axis else "#e9ecef",
+                fill=("#666666" if is_axis else "#222222") if self.dark else ("#adb5bd" if is_axis else "#e9ecef"),
                 dash=(4, 4) if is_axis else None,
             )
         for world_y in lines(min_y, max_y):
@@ -629,7 +657,7 @@ class PreviewPane(ttk.LabelFrame):
                 y,
                 width,
                 y,
-                fill="#adb5bd" if is_axis else "#e9ecef",
+                fill=("#666666" if is_axis else "#222222") if self.dark else ("#adb5bd" if is_axis else "#e9ecef"),
                 dash=(4, 4) if is_axis else None,
             )
 
@@ -690,6 +718,13 @@ class App(tk.Tk):
             text="両ファイルをクリア",
             command=self._clear_files,
         ).pack(side="left", padx=(8, 0))
+        self.dark_mode = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            actions,
+            text="ダークモード",
+            variable=self.dark_mode,
+            command=self._apply_theme,
+        ).pack(side="left", padx=(16, 0))
 
         previews = ttk.Frame(frame)
         previews.grid(
@@ -750,11 +785,75 @@ class App(tk.Tk):
             row=8, column=0, columnspan=4, sticky="nsew", pady=4
         )
 
+        self._apply_theme()
         for side, variable in self.path_vars.items():
             variable.trace_add(
                 "write",
                 lambda *_args, side=side: self._schedule_preview(side),
             )
+
+    def _apply_theme(self) -> None:
+        dark = self.dark_mode.get()
+        bg = "#000000" if dark else "#f4f6f8"
+        card = "#0d0d0d" if dark else "#ffffff"
+        text = "#f2f2f2" if dark else "#17202a"
+        muted = "#b8b8b8" if dark else "#68707a"
+        border = "#333333" if dark else "#d5dbe1"
+        accent = "#4da3ff" if dark else "#1769aa"
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", background=bg, foreground=text)
+        style.configure("TFrame", background=bg)
+        style.configure("TLabel", background=bg, foreground=text)
+        style.configure(
+            "TButton",
+            background=card,
+            foreground=text,
+            bordercolor=border,
+            focusthickness=1,
+            focuscolor=accent,
+        )
+        style.map(
+            "TButton",
+            background=[("active", "#1a1a1a" if dark else "#eaf4fb")],
+        )
+        style.configure(
+            "TEntry",
+            fieldbackground=card,
+            foreground=text,
+            bordercolor=border,
+            insertcolor=text,
+        )
+        style.configure("TCheckbutton", background=bg, foreground=text)
+        style.configure("TRadiobutton", background=bg, foreground=text)
+        style.configure(
+            "TLabelframe", background=bg, foreground=text, bordercolor=border
+        )
+        style.configure(
+            "TLabelframe.Label", background=bg, foreground=text
+        )
+        self.configure(background=bg)
+        self.measure_hint.config(foreground=muted)
+        verdict_text = self.verdict.cget("text")
+        if verdict_text.startswith("等しい"):
+            verdict_fg = "#4ade80" if dark else "#0a7d28"
+        elif verdict_text in ("等しくない", "エラー"):
+            verdict_fg = "#ff6b6b" if dark else "#b00020"
+        else:
+            verdict_fg = text
+        self.verdict.config(background=bg, fg=verdict_fg)
+        self.output.config(
+            background=card,
+            foreground=text,
+            insertbackground=text,
+            highlightbackground=border,
+            highlightcolor=accent,
+        )
+        for pane in self.previews.values():
+            pane.set_theme(dark)
 
     def _on_measure_mode_changed(self) -> None:
         mode = self.measure_mode.get()
@@ -797,7 +896,8 @@ class App(tk.Tk):
             self._preview_after[side] = None
         self.previews[side].clear()
         self.verdict.config(
-            text="ファイルを選択して「判定する」を押すこと。", fg="#212529"
+            text="ファイルを選択して「判定する」を押すこと。",
+            fg="#f2f2f2" if self.dark_mode.get() else "#212529",
         )
         self.output.delete("1.0", "end")
 

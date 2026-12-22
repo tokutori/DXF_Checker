@@ -9,6 +9,31 @@
   --accent-dark: #0f4f82;
   --ok: #087f23;
   --ng: #b00020;
+  --surface-soft: #fbfcfd;
+  --accent-soft: #eaf4fb;
+  --canvas-bg: #ffffff;
+  --report-bg: #f7f8f9;
+  --measure: #8a2be2;
+  --drop-border: #aeb9c4;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --card: #0d0d0d;
+  --text: #f2f2f2;
+  --muted: #b8b8b8;
+  --border: #333333;
+  --accent: #4da3ff;
+  --accent-dark: #8ec5ff;
+  --ok: #4ade80;
+  --ng: #ff6b6b;
+  --surface-soft: #111111;
+  --accent-soft: #10233a;
+  --canvas-bg: #000000;
+  --report-bg: #111111;
+  --measure: #c084fc;
+  --drop-border: #555555;
 }
 
 * {
@@ -52,6 +77,13 @@ h2 {
 .site-header p {
   margin: 6px 0 0;
   color: var(--muted);
+}
+
+.header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
 }
 
 .runtime-status {
@@ -106,9 +138,9 @@ main {
   display: grid;
   place-items: center;
   padding: 14px;
-  border: 1.5px dashed #aeb9c4;
+  border: 1.5px dashed var(--drop-border);
   border-radius: 10px;
-  background: #fbfcfd;
+  background: var(--surface-soft);
   color: var(--muted);
   text-align: center;
   overflow-wrap: anywhere;
@@ -116,7 +148,7 @@ main {
 
 .drop-zone.dragging {
   border-color: var(--accent);
-  background: #eaf4fb;
+  background: var(--accent-soft);
   color: var(--accent-dark);
 }
 
@@ -147,6 +179,8 @@ main {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
+  background: var(--card);
+  color: var(--text);
   font: inherit;
 }
 
@@ -179,12 +213,12 @@ button:disabled {
 }
 
 button.secondary {
-  background: #fff;
+  background: var(--card);
   color: var(--accent-dark);
 }
 
 button.secondary:hover:not(:disabled) {
-  background: #eaf4fb;
+  background: var(--accent-soft);
 }
 
 button.small {
@@ -225,7 +259,7 @@ button.small {
 .measure-result {
   min-height: 1.5em;
   margin: 6px 0 0;
-  color: #8a2be2;
+  color: var(--measure);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -258,7 +292,7 @@ canvas {
   height: 420px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--canvas-bg);
   cursor: crosshair;
   touch-action: none;
 }
@@ -304,7 +338,7 @@ pre {
   padding: 14px;
   overflow: auto;
   border-radius: 8px;
-  background: #f7f8f9;
+  background: var(--report-bg);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88rem;
   line-height: 1.5;
@@ -320,7 +354,14 @@ pre:empty {
     display: block;
   }
 
-  .runtime-status {
+  .header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.runtime-status {
     display: inline-block;
     margin-top: 14px;
   }

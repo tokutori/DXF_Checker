@@ -13,6 +13,17 @@ const LAYER_PALETTE = [
   "#7048e8", "#f76707", "#0ca678", "#862e9c", "#3b5bdb", "#a61e4d",
 ];
 
+function isDarkTheme() {
+  return document.documentElement.dataset.theme === "dark";
+}
+
+function themeColor(color) {
+  if (!isDarkTheme()) return color;
+  if (color === "#212529") return "#f1f3f5";
+  if (color === "#868e96") return "#adb5bd";
+  return color;
+}
+
 const elements = {
   runtimeStatus: document.getElementById("runtimeStatus"),
   tol: document.getElementById("tol"),
@@ -607,11 +618,11 @@ class PreviewPane {
     const { width, height } = this.canvasSize();
     const ctx = this.ctx;
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = isDarkTheme() ? "#000000" : "#ffffff";
     ctx.fillRect(0, 0, width, height);
 
     if (!this.preview?.primitives?.length || !this.preview.bounds) {
-      ctx.fillStyle = this.messageColor;
+      ctx.fillStyle = themeColor(this.messageColor);
       ctx.font = "14px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -626,7 +637,7 @@ class PreviewPane {
 
     this.drawGrid(width, height);
     for (const primitive of this.preview.primitives) {
-      const color = primitive.color || this.layerColors.get(primitive.layer) || "#212529";
+      const color = themeColor(primitive.color || this.layerColors.get(primitive.layer) || "#212529");
       if (primitive.kind === "polyline") {
         const points = [...primitive.points];
         if (primitive.closed && points.length > 1) points.push(points[0]);
@@ -766,7 +777,7 @@ class PreviewPane {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = isDarkTheme() ? "#000000" : "#ffffff";
     ctx.fill();
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -790,7 +801,7 @@ class PreviewPane {
       Math.min(centered ? x - width / 2 : x, canvasWidth - width - 2),
     );
     const centerY = Math.max(13, Math.min(y, canvasHeight - 13));
-    ctx.fillStyle = "rgb(255 255 255 / 0.92)";
+    ctx.fillStyle = isDarkTheme() ? "rgb(0 0 0 / 0.92)" : "rgb(255 255 255 / 0.92)";
     ctx.fillRect(left, centerY - 11, width, 20);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
@@ -843,7 +854,9 @@ class PreviewPane {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);
-      ctx.strokeStyle = axis ? "#adb5bd" : "#e9ecef";
+      ctx.strokeStyle = axis
+        ? (isDarkTheme() ? "#666666" : "#adb5bd")
+        : (isDarkTheme() ? "#222222" : "#e9ecef");
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();
@@ -854,7 +867,9 @@ class PreviewPane {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
-      ctx.strokeStyle = axis ? "#adb5bd" : "#e9ecef";
+      ctx.strokeStyle = axis
+        ? (isDarkTheme() ? "#666666" : "#adb5bd")
+        : (isDarkTheme() ? "#222222" : "#e9ecef");
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();
@@ -883,7 +898,22 @@ function setVerdict(text, className = "") {
 function updateJudgeButton() {
   elements.judgeBtn.disabled = !(runtimeReady && files.a.bytes && files.b.bytes);
   elements.sampleBtn.disabled = !runtimeReady;
-  document.getElementById("clearA").disabled = !files.a.bytes;
+  const themeToggle = document.getElementById("themeToggle");
+function updateThemeToggle() {
+  const dark = isDarkTheme();
+  themeToggle.textContent = dark ? "ライトモード" : "ダークモード";
+  themeToggle.setAttribute("aria-pressed", String(dark));
+}
+themeToggle.addEventListener("click", () => {
+  const theme = isDarkTheme() ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("dxf-checker-theme", theme);
+  updateThemeToggle();
+  panes.a.draw();
+  panes.b.draw();
+});
+updateThemeToggle();
+document.getElementById("clearA").disabled = !files.a.bytes;
   document.getElementById("clearB").disabled = !files.b.bytes;
   document.getElementById("clearFiles").disabled = !(files.a.bytes || files.b.bytes);
 }

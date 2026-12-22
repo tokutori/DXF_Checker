@@ -17,6 +17,7 @@ GitHub Pages 版は <https://tokutori.github.io/DXF_Checker/> で公開する。
 選択した DXF はサーバーへ送信しない。初回は Pyodide ランタイムの
 読み込みに時間がかかる場合がある。DXF A／DXF B は個別に、または
 「両ファイルをクリア」でまとめてクリアできる。ローカル GUI でも同じである。
+背景 `#000000` のダークモードにも切り替えられる。
 
 Pages の公開元は GitHub Actions である。リポジトリとサイト資産のソースは
 インターネット公開である。
@@ -148,7 +149,7 @@ bulge 円弧、ARC、ELLIPSE、SPLINE、INSERT 展開、非表示・未対応実
 ## Release 手順
 
 `dxf_checker/__init__.py` の `__version__` を更新し、同じバージョンの
-タグ（例: `v0.4.2`）を push すると、GitHub Actions が Windows x64 と
+タグ（例: `v0.4.3`）を push すると、GitHub Actions が Windows x64 と
 macOS arm64 で単体テスト、PyInstaller ビルド、凍結アプリの自己試験を
 行い、アプリと `SHA256SUMS.txt` を添付した Release を作成する。
 タグと `__version__` が一致しない場合はビルドを中止する。
