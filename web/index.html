@@ -7,12 +7,13 @@
   <meta name="description" content="2つのDXFをブラウザ内でプレビューし、等価判定するウェブ版DXF Checker。選択したDXFはサーバーへ送信しない。">
   <script>
     (() => {
-      const saved = localStorage.getItem("dxf-checker-theme");
+      let saved = null;
+      try { saved = localStorage.getItem("dxf-checker-theme"); } catch (e) { /* ignore */ }
       const theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
       document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=0.4.4">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 </head>
 <body>
@@ -22,7 +23,11 @@
       <p>2つの DXF が真に等しいかを判定する。判定とプレビューはブラウザ内で実行し、選択した DXF はサーバーへ送信しない。</p>
     </div>
     <div class="header-actions">
-      <button id="themeToggle" type="button" class="secondary small" aria-pressed="false">ダークモード</button>
+      <label class="theme-switch">
+        <span>ダークモード</span>
+        <input id="themeToggle" type="checkbox" role="switch" aria-label="ダークモード">
+        <span class="slider" aria-hidden="true"></span>
+      </label>
       <p id="runtimeStatus" class="runtime-status" role="status">Python ランタイムを読み込み中…</p>
     </div>
   </header>
@@ -107,6 +112,6 @@
     </section>
   </main>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=0.4.4"></script>
 </body>
 </html>

@@ -899,20 +899,16 @@ function updateJudgeButton() {
   elements.judgeBtn.disabled = !(runtimeReady && files.a.bytes && files.b.bytes);
   elements.sampleBtn.disabled = !runtimeReady;
   const themeToggle = document.getElementById("themeToggle");
-function updateThemeToggle() {
-  const dark = isDarkTheme();
-  themeToggle.textContent = dark ? "ライトモード" : "ダークモード";
-  themeToggle.setAttribute("aria-pressed", String(dark));
-}
-themeToggle.addEventListener("click", () => {
-  const theme = isDarkTheme() ? "light" : "dark";
+themeToggle.checked = isDarkTheme();
+themeToggle.addEventListener("change", () => {
+  const theme = themeToggle.checked ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem("dxf-checker-theme", theme);
-  updateThemeToggle();
+  try {
+    localStorage.setItem("dxf-checker-theme", theme);
+  } catch (e) { /* storage unavailable: switching still applies */ }
   panes.a.draw();
   panes.b.draw();
 });
-updateThemeToggle();
 document.getElementById("clearA").disabled = !files.a.bytes;
   document.getElementById("clearB").disabled = !files.b.bytes;
   document.getElementById("clearFiles").disabled = !(files.a.bytes || files.b.bytes);
