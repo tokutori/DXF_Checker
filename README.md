@@ -149,7 +149,7 @@ bulge 円弧、ARC、ELLIPSE、SPLINE、INSERT 展開、非表示・未対応実
 ## Release 手順
 
 `dxf_checker/__init__.py` の `__version__` を更新し、同じバージョンの
-タグ（例: `v0.4.4`）を push すると、GitHub Actions が Windows x64 と
+タグ（例: `v0.4.5`）を push すると、GitHub Actions が Windows x64 と
 macOS arm64 で単体テスト、PyInstaller ビルド、凍結アプリの自己試験を
 行い、アプリと `SHA256SUMS.txt` を添付した Release を作成する。
 タグと `__version__` が一致しない場合はビルドを中止する。

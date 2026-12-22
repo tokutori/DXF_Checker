@@ -898,17 +898,30 @@ function setVerdict(text, className = "") {
 function updateJudgeButton() {
   elements.judgeBtn.disabled = !(runtimeReady && files.a.bytes && files.b.bytes);
   elements.sampleBtn.disabled = !runtimeReady;
-  const themeToggle = document.getElementById("themeToggle");
-themeToggle.checked = isDarkTheme();
-themeToggle.addEventListener("change", () => {
-  const theme = themeToggle.checked ? "dark" : "light";
+  const themeButtons = {
+  light: document.getElementById("themeLight"),
+  dark: document.getElementById("themeDark"),
+};
+function updateThemeButtons() {
+  const theme = isDarkTheme() ? "dark" : "light";
+  for (const [name, button] of Object.entries(themeButtons)) {
+    const active = name === theme;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-checked", String(active));
+  }
+}
+function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   try {
     localStorage.setItem("dxf-checker-theme", theme);
   } catch (e) { /* storage unavailable: switching still applies */ }
+  updateThemeButtons();
   panes.a.draw();
   panes.b.draw();
-});
+}
+themeButtons.light.addEventListener("click", () => setTheme("light"));
+themeButtons.dark.addEventListener("click", () => setTheme("dark"));
+updateThemeButtons();
 document.getElementById("clearA").disabled = !files.a.bytes;
   document.getElementById("clearB").disabled = !files.b.bytes;
   document.getElementById("clearFiles").disabled = !(files.a.bytes || files.b.bytes);
