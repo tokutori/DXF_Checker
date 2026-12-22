@@ -4,11 +4,25 @@
 実体順序・ハンドル・数値表記などの見かけの差を除いた幾何としての一致まで、
 段階的に判定する。
 
-- 言語: Python 3.13（外部依存なし）
+- 言語: Python 3.13（アプリ本体は外部依存なし。配布ビルドのみ PyInstaller を用いる）
 - 対象: ASCII DXF のみ。バイナリ DXF は検出してエラー表示する。
 - GUI（Tkinter）と CLI の両方を持つ。
 
-## 起動
+## ダウンロード
+
+[GitHub Releases](https://github.com/tokutori/DXF_Checker/releases) の
+Assets からアプリをダウンロードできる。Python と画面表示に必要な
+ライブラリを同梱しているため、別途 Python を用意しなくても起動できる。
+
+- Mac（Apple Silicon）: `DXF_Checker-macOS-arm64.zip` を展開し、
+  `DXF_Checker.app` をダブルクリックする。
+- Windows（x64）: `DXF_Checker-Windows-x64.exe` をダブルクリックする。
+- `SHA256SUMS.txt`: 各資産の SHA-256 である。
+
+アプリはコード署名・公証を行っていないため、Gatekeeper／SmartScreen の
+警告が出る場合がある。その場合は OS の案内に従って実行を許可すること。
+
+## ソースから起動
 
 GUI:
 
@@ -98,4 +112,13 @@ cd /Users/r.y./Desktop/Rintaro/Birdman/DXF_Checker
 レイヤ名差、実体追加、SPLINE 反転、TEXT、属性差、ヘッダ差のみ、
 ブロック定義差、バイナリ DXF 検出などを検証する。プレビューについては
 bulge 円弧、ARC、ELLIPSE、SPLINE、INSERT 展開、非表示・未対応実体の集計、
-全体表示の座標変換などを検証する。
+全体表示の座標変換などを検証する。Release 配布については自己試験の結果
+（合成 DXF の等価判定とプレビュー構築）を検証する。
+
+## Release 手順
+
+`dxf_checker/__init__.py` の `__version__` を更新し、同じバージョンの
+タグ（例: `v0.2.0`）を push すると、GitHub Actions が Windows x64 と
+macOS arm64 で単体テスト、PyInstaller ビルド、凍結アプリの自己試験を
+行い、アプリと `SHA256SUMS.txt` を添付した Release を作成する。
+タグと `__version__` が一致しない場合はビルドを中止する。

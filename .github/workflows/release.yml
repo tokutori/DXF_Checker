@@ -1,0 +1,131 @@
+name: DXF Checker release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-2025
+            architecture: x64
+            artifact_name: dxf-checker-app-windows-x64
+            artifact: dist/app/windows-x64/dist/DXF_Checker.exe
+          - target: macos-arm64
+            runner: macos-15
+            architecture: arm64
+            artifact_name: dxf-checker-app-macos-arm64
+            artifact: dist/app/macos-arm64/DXF_Checker-macOS-arm64.zip
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.12'
+          architecture: ${{ matrix.architecture }}
+      - name: Check version matches tag
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from dxf_checker import __version__
+          expected = 'v' + __version__
+          actual = os.environ['GITHUB_REF_NAME']
+          if actual != expected:
+              raise SystemExit(f'tag {actual} does not match version {expected}')
+          print(expected)
+          PY
+      - name: Install build dependency
+        run: python -m pip install -r requirements-build.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build standalone app
+        run: python -m dxf_checker.build_app
+      - name: Verify frozen app with self-test
+        timeout-minutes: 5
+        run: python -m dxf_checker.build_app --verify
+      - name: Archive macOS application
+        if: matrix.target == 'macos-arm64'
+        shell: bash
+        run: |
+          output="dist/app/macos-arm64"
+          app="$output/dist/DXF_Checker.app"
+          test "$(lipo -archs "$app/Contents/MacOS/DXF_Checker")" = arm64
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$output/DXF_Checker-macOS-arm64.zip"
+      - name: Upload app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Download built apps
+        run: |
+          gh run download "${{ github.run_id }}" -n dxf-checker-app-windows-x64 -D dl/win
+          gh run download "${{ github.run_id }}" -n dxf-checker-app-macos-arm64 -D dl/mac
+      - name: Collect release assets
+        run: |
+          mkdir -p assets
+          cp "$(find dl/win -name 'DXF_Checker.exe' -print -quit)" "assets/DXF_Checker-Windows-x64.exe"
+          cp "$(find dl/mac -name 'DXF_Checker-macOS-arm64.zip' -print -quit)" "assets/DXF_Checker-macOS-arm64.zip"
+          test -s assets/DXF_Checker-Windows-x64.exe
+          test -s assets/DXF_Checker-macOS-arm64.zip
+          (cd assets && sha256sum DXF_Checker-Windows-x64.exe DXF_Checker-macOS-arm64.zip > SHA256SUMS.txt)
+          ls -l assets
+          cat assets/SHA256SUMS.txt
+      - name: Write release notes
+        run: |
+          cat > notes.md <<'EOF'
+          2つの DXF が真に等しいかを判定するアプリである。Python と画面表示に必要なライブラリを同梱しているため、別途 Python を用意しなくても起動できる。
+
+          ## ダウンロード
+
+          - **Mac（Apple Silicon）**は `DXF_Checker-macOS-arm64.zip` をダウンロードして展開し、`DXF_Checker.app` をダブルクリックする。
+          - **Windows（x64）**は `DXF_Checker-Windows-x64.exe` をダウンロードしてダブルクリックする。
+          - `SHA256SUMS.txt` は各資産の SHA-256 である。
+
+          アプリはコード署名・公証を行っていないため、Gatekeeper／SmartScreen の警告が出る場合がある。その場合は OS の案内に従って実行を許可すること。
+
+          ## このバージョン
+
+          - DXF A／DXF B を入力すると、判定前でも各 DXF のプレビューを自動表示する。
+          - プレビューは拡大・縮小、ドラッグ移動、全体表示への復帰に対応する。
+          - 等価判定はレベル0（バイト一致）、レベル1（正規化一致）、レベル2（幾何等価）である。
+
+          Mac／Windows のビルド時に単体テストと凍結アプリの自己試験（合成 DXF の等価判定とプレビュー構築）を実行した。[実行記録](__RUN_URL__)
+          EOF
+          sed -i "s|__RUN_URL__|$RUN_URL|" notes.md
+      - name: Create release
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            assets/DXF_Checker-Windows-x64.exe \
+            assets/DXF_Checker-macOS-arm64.zip \
+            assets/SHA256SUMS.txt \
+            --title "DXF Checker $GITHUB_REF_NAME" \
+            --notes-file notes.md

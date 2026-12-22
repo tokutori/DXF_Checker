@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -10,6 +11,7 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 from .compare import Options, compare, format_report
 from .dxf import DxfError, parse_document, read_bytes
 from .preview import Preview, ViewTransform, build_preview, fit_transform
+from .self_test import run_self_test
 
 LAYER_PALETTE = (
     "#1971c2",
@@ -512,7 +514,13 @@ class App(tk.Tk):
         self.output.insert("1.0", text)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["--self-test"]:
+        if len(args) != 2:
+            raise SystemExit("使い方: --self-test <結果JSONのパス>")
+        receipt = run_self_test(args[1])
+        raise SystemExit(0 if receipt["ok"] else 1)
     App().mainloop()
 
 
