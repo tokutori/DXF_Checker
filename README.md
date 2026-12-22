@@ -17,10 +17,8 @@ GitHub Pages 版は <https://tokutori.github.io/DXF_Checker/> で公開する。
 選択した DXF はサーバーへ送信しない。初回は Pyodide ランタイムの
 読み込みに時間がかかる場合がある。
 
-Pages の公開には、リポジトリ設定で Pages の公開元を GitHub Actions に
-する必要がある。private リポジトリからの Pages 公開可否は組織プランに
-依存し、公開されたサイトとサイト資産のソースは原則としてインターネット
-公開になる。
+Pages の公開元は GitHub Actions である。リポジトリとサイト資産のソースは
+インターネット公開である。
 
 ## ダウンロード
 
