@@ -153,6 +153,7 @@ main {
 }
 
 .controls {
+  margin-top: 18px;
   padding: 18px;
 }
 
@@ -276,8 +277,10 @@ button.measure-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
-  padding: 0;
+  width: auto;
+  margin: -6px -10px;
+  padding: 6px 10px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--text);

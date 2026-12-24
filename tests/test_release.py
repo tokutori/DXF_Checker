@@ -12,7 +12,7 @@ from dxf_checker.self_test import run_self_test
 
 class TestRelease(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(__version__, "0.5.2")
+        self.assertEqual(__version__, "0.5.3")
 
     def test_self_test_receipt(self):
         with tempfile.TemporaryDirectory() as temporary:
