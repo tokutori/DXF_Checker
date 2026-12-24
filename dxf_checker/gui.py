@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 import sys
+from collections import Counter
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
-from .compare import Options, compare, format_report
+from .compare import Options, compare, diff_entity_indices, format_report
 from .dxf import DxfError, parse_document, read_bytes
 from .measure import (
     SnapResult,
@@ -71,6 +72,7 @@ class PreviewPane(ttk.LabelFrame):
         self.measure_points: list[SnapResult] = []
         self.hover_snap: SnapResult | None = None
         self.selected_primitive_index: int | None = None
+        self.diff_indices: set[int] = set()
         self.dark = False
 
         self.columnconfigure(0, weight=1)
@@ -133,6 +135,7 @@ class PreviewPane(ttk.LabelFrame):
         self.status.config(text="", foreground="#f2f2f2" if self.dark else "#17202a")
         self.measure_points = []
         self.selected_primitive_index = None
+        self.diff_indices = set()
         self.hover_snap = None
         self.measure_status.config(text="")
         self._redraw()
@@ -170,6 +173,7 @@ class PreviewPane(ttk.LabelFrame):
         self.status.config(text="｜".join(parts), foreground="#f2f2f2" if self.dark else "#17202a")
         self.measure_points = []
         self.selected_primitive_index = None
+        self.diff_indices = set()
         self.hover_snap = None
         self._update_measure_instruction()
         self.fit()
@@ -186,8 +190,13 @@ class PreviewPane(ttk.LabelFrame):
         )
         self.measure_points = []
         self.selected_primitive_index = None
+        self.diff_indices = set()
         self.hover_snap = None
         self.measure_status.config(text="")
+        self._redraw()
+
+    def set_diff(self, indices) -> None:
+        self.diff_indices = set(indices or ())
         self._redraw()
 
     def set_mode(self, mode: str) -> None:
@@ -197,6 +206,7 @@ class PreviewPane(ttk.LabelFrame):
     def clear_measurement(self) -> None:
         self.measure_points = []
         self.selected_primitive_index = None
+        self.diff_indices = set()
         self.hover_snap = None
         self._update_measure_instruction()
         self._redraw()
@@ -426,8 +436,16 @@ class PreviewPane(ttk.LabelFrame):
             self.transform = fit_transform(self.preview.bounds, width, height)
 
         self._draw_grid(width, height)
-        for primitive in self.preview.primitives:
-            color = self._theme_color(
+        ordered = [
+            p for p in self.preview.primitives
+            if p.entity_index not in self.diff_indices
+        ] + [
+            p for p in self.preview.primitives
+            if p.entity_index in self.diff_indices
+        ]
+        for primitive in ordered:
+            is_diff = primitive.entity_index in self.diff_indices
+            color = "#e03131" if is_diff else self._theme_color(
                 primitive.color
                 or self.layer_colors.get(primitive.layer, "#212529")
             )
@@ -444,7 +462,7 @@ class PreviewPane(ttk.LabelFrame):
                     canvas.create_line(
                         *coords,
                         fill=color,
-                        width=1.4,
+                        width=3.0 if is_diff else 1.4,
                         dash=(4, 3) if primitive.dashed else None,
                     )
             elif primitive.kind == "point" and primitive.points:
@@ -665,7 +683,7 @@ class PreviewPane(ttk.LabelFrame):
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("DXF Checker — 2つのDXFが真に等しいかを判定する")
+        self.title("DXF Checker — DXF比較・プレビュー")
         self.geometry("1240x880")
         self.minsize(980, 700)
 
@@ -675,13 +693,56 @@ class App(tk.Tk):
         self.ignore_layer = tk.BooleanVar(value=False)
         self.ignore_text = tk.BooleanVar(value=False)
         self.ignore_attrs = tk.BooleanVar(value=False)
-        self._preview_after: dict[str, str | None] = {"a": None, "b": None}
+        self._preview_after: dict[str, str | None] = {
+            "a": None, "b": None, "p": None,
+        }
+        self.path_p = tk.StringVar()
+        self.dark_mode = tk.BooleanVar(value=False)
 
-        frame = ttk.Frame(self, padding=12)
-        frame.pack(fill="both", expand=True)
+        outer = ttk.Frame(self, padding=12)
+        outer.pack(fill="both", expand=True)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(1, weight=1)
+
+        measure_bar = ttk.Frame(outer)
+        measure_bar.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        ttk.Label(measure_bar, text="計測", font=("", 11, "bold")).pack(
+            side="left", padx=(0, 10)
+        )
+        self.measure_mode = tk.StringVar(value="move")
+        for mode, label in MEASURE_MODES:
+            ttk.Radiobutton(
+                measure_bar,
+                text=label,
+                value=mode,
+                variable=self.measure_mode,
+                command=self._on_measure_mode_changed,
+            ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            measure_bar,
+            text="計測をクリア",
+            command=self._clear_measurements,
+        ).pack(side="left", padx=(8, 12))
+        self.measure_hint = ttk.Label(
+            measure_bar, text=MEASURE_HINTS["move"], foreground="#68707a"
+        )
+        self.measure_hint.pack(side="left")
+        ttk.Checkbutton(
+            measure_bar,
+            text="ダークモード",
+            variable=self.dark_mode,
+            command=self._apply_theme,
+        ).pack(side="right")
+
+        notebook = ttk.Notebook(outer)
+        notebook.grid(row=1, column=0, sticky="nsew")
+        frame = ttk.Frame(notebook, padding=12)
+        notebook.add(frame, text="比較")
+        preview_frame = ttk.Frame(notebook, padding=12)
+        notebook.add(preview_frame, text="プレビュー")
         frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(6, weight=3)
-        frame.rowconfigure(8, weight=2)
+        frame.rowconfigure(5, weight=3)
+        frame.rowconfigure(7, weight=2)
 
         self._file_row(frame, 0, "DXF A", self.path_a, "a")
         self._file_row(frame, 1, "DXF B", self.path_b, "b")
@@ -718,17 +779,9 @@ class App(tk.Tk):
             text="両ファイルをクリア",
             command=self._clear_files,
         ).pack(side="left", padx=(8, 0))
-        self.dark_mode = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            actions,
-            text="ダークモード",
-            variable=self.dark_mode,
-            command=self._apply_theme,
-        ).pack(side="left", padx=(16, 0))
-
         previews = ttk.Frame(frame)
         previews.grid(
-            row=6, column=0, columnspan=4, sticky="nsew", pady=4
+            row=5, column=0, columnspan=4, sticky="nsew", pady=4
         )
         previews.columnconfigure(0, weight=1, uniform="preview")
         previews.columnconfigure(1, weight=1, uniform="preview")
@@ -748,44 +801,60 @@ class App(tk.Tk):
         self.previews = {"a": self.preview_a, "b": self.preview_b}
         self.path_vars = {"a": self.path_a, "b": self.path_b}
 
-        measure_bar = ttk.Frame(frame)
-        measure_bar.grid(
-            row=5, column=0, columnspan=4, sticky="ew", pady=(8, 2)
-        )
-        ttk.Label(measure_bar, text="計測", font=("", 11, "bold")).pack(
-            side="left", padx=(0, 10)
-        )
-        self.measure_mode = tk.StringVar(value="move")
-        for mode, label in MEASURE_MODES:
-            ttk.Radiobutton(
-                measure_bar,
-                text=label,
-                value=mode,
-                variable=self.measure_mode,
-                command=self._on_measure_mode_changed,
-            ).pack(side="left", padx=(0, 6))
-        ttk.Button(
-            measure_bar,
-            text="計測をクリア",
-            command=self._clear_measurements,
-        ).pack(side="left", padx=(8, 12))
-        self.measure_hint = ttk.Label(
-            measure_bar, text=MEASURE_HINTS["move"], foreground="#68707a"
-        )
-        self.measure_hint.pack(side="left")
-
         self.verdict = tk.Label(
             frame, text="ファイルを選択して「判定する」を押すこと。",
             font=("", 14, "bold"), anchor="w",
         )
-        self.verdict.grid(row=7, column=0, columnspan=4, sticky="we", pady=4)
+        self.verdict.grid(row=6, column=0, columnspan=4, sticky="we", pady=4)
 
         self.output = scrolledtext.ScrolledText(frame, wrap="none", height=9)
         self.output.grid(
-            row=8, column=0, columnspan=4, sticky="nsew", pady=4
+            row=7, column=0, columnspan=4, sticky="nsew", pady=4
         )
 
+        # プレビュータブ（比較とは独立した1ファイル表示）
+        preview_frame.columnconfigure(1, weight=1)
+        preview_frame.rowconfigure(1, weight=3)
+        preview_frame.rowconfigure(2, weight=1)
+        ttk.Label(preview_frame, text="DXF ファイル").grid(
+            row=0, column=0, sticky="e", padx=(0, 8), pady=4
+        )
+        ttk.Entry(preview_frame, textvariable=self.path_p).grid(
+            row=0, column=1, sticky="we", pady=4
+        )
+        ttk.Button(
+            preview_frame,
+            text="選択…",
+            command=self._choose_preview,
+        ).grid(row=0, column=2, padx=(8, 0), pady=4)
+        ttk.Button(
+            preview_frame,
+            text="クリア",
+            command=self._clear_preview,
+        ).grid(row=0, column=3, padx=(8, 0), pady=4)
+        self.preview_p = PreviewPane(
+            preview_frame,
+            "プレビュー",
+            "DXF ファイルを選択するとプレビューを表示する。",
+        )
+        self.preview_p.grid(
+            row=1, column=0, columnspan=4, sticky="nsew", pady=4
+        )
+        self.preview_info = scrolledtext.ScrolledText(
+            preview_frame, wrap="none", height=8
+        )
+        self.preview_info.grid(
+            row=2, column=0, columnspan=4, sticky="nsew", pady=4
+        )
+        self.preview_info.insert(
+            "1.0", "ファイルを選択すると情報を表示する。"
+        )
+        self.previews["p"] = self.preview_p
+
         self._apply_theme()
+        self.path_p.trace_add(
+            "write", lambda *_args: self._schedule_previewer()
+        )
         for side, variable in self.path_vars.items():
             variable.trace_add(
                 "write",
@@ -835,17 +904,36 @@ class App(tk.Tk):
         style.configure(
             "TLabelframe.Label", background=bg, foreground=text
         )
+        style.configure("TNotebook", background=bg, bordercolor=border)
+        style.configure(
+            "TNotebook.Tab",
+            background=card,
+            foreground=muted,
+            padding=(18, 6),
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", accent)],
+            foreground=[("selected", "#ffffff")],
+        )
         self.configure(background=bg)
         self.measure_hint.config(foreground=muted)
         verdict_text = self.verdict.cget("text")
         if verdict_text.startswith("等しい"):
             verdict_fg = "#4ade80" if dark else "#0a7d28"
-        elif verdict_text in ("等しくない", "エラー"):
+        elif verdict_text.startswith(("等しくない", "エラー")):
             verdict_fg = "#ff6b6b" if dark else "#b00020"
         else:
             verdict_fg = text
         self.verdict.config(background=bg, fg=verdict_fg)
         self.output.config(
+            background=card,
+            foreground=text,
+            insertbackground=text,
+            highlightbackground=border,
+            highlightcolor=accent,
+        )
+        self.preview_info.config(
             background=card,
             foreground=text,
             insertbackground=text,
@@ -895,6 +983,8 @@ class App(tk.Tk):
             self.after_cancel(after_id)
             self._preview_after[side] = None
         self.previews[side].clear()
+        self.preview_a.set_diff(())
+        self.preview_b.set_diff(())
         self.verdict.config(
             text="ファイルを選択して「判定する」を押すこと。",
             fg="#f2f2f2" if self.dark_mode.get() else "#212529",
@@ -938,6 +1028,74 @@ class App(tk.Tk):
             pane.set_error(Path(path).name or path, exc)
             return
         pane.set_preview(build_preview(doc), Path(path).name or path)
+
+    def _choose_preview(self) -> None:
+        path = filedialog.askopenfilename(
+            title="DXF ファイルを選択",
+            filetypes=[("DXF ファイル", "*.dxf"), ("すべてのファイル", "*.*")],
+        )
+        if path:
+            self.path_p.set(path)
+            self._update_previewer()
+
+    def _clear_preview(self) -> None:
+        after_id = self._preview_after["p"]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after["p"] = None
+        self.path_p.set("")
+        after_id = self._preview_after["p"]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after["p"] = None
+        self.preview_p.clear()
+        self.preview_info.delete("1.0", "end")
+        self.preview_info.insert(
+            "1.0", "ファイルを選択すると情報を表示する。"
+        )
+
+    def _schedule_previewer(self) -> None:
+        after_id = self._preview_after["p"]
+        if after_id is not None:
+            self.after_cancel(after_id)
+        self._preview_after["p"] = self.after(250, self._update_previewer)
+
+    def _update_previewer(self) -> None:
+        after_id = self._preview_after["p"]
+        if after_id is not None:
+            self.after_cancel(after_id)
+            self._preview_after["p"] = None
+        path = self.path_p.get().strip()
+        if not path:
+            self.preview_p.clear()
+            return
+        name = Path(path).name or path
+        try:
+            doc = parse_document(read_bytes(path))
+        except (OSError, DxfError) as exc:
+            self.preview_p.set_error(name, exc)
+            self.preview_info.delete("1.0", "end")
+            self.preview_info.insert("1.0", f"読込エラー: {exc}")
+            return
+        self.preview_p.set_preview(build_preview(doc), name)
+        by_type: Counter = Counter()
+        by_layer: Counter = Counter()
+        for entity in doc.entities:
+            if entity.context != "":
+                continue
+            by_type[entity.type] += 1
+            by_layer[entity.layer()] += 1
+        lines = [
+            f"ファイル: {name}",
+            f"形式: $ACADVER={doc.acadver} $INSUNITS={doc.insunits}",
+            f"モデル空間実体数: {sum(by_type.values())} 件",
+            "種類別実体数:",
+            *(f"  {kind}: {by_type[kind]}" for kind in sorted(by_type)),
+            "レイヤ別実体数:",
+            *(f"  {layer}: {by_layer[layer]}" for layer in sorted(by_layer)),
+        ]
+        self.preview_info.delete("1.0", "end")
+        self.preview_info.insert("1.0", "\n".join(lines))
 
     def _judge(self) -> None:
         path_a = self.path_a.get().strip()
@@ -986,12 +1144,25 @@ class App(tk.Tk):
         data_a, doc_a = loaded["a"]
         data_b, doc_b = loaded["b"]
         comp = compare(data_a, data_b, doc_a, doc_b, opts)
+        self.preview_a.set_diff(
+            diff_entity_indices(doc_a, comp.result.only_a)
+        )
+        self.preview_b.set_diff(
+            diff_entity_indices(doc_b, comp.result.only_b)
+        )
         if comp.equal:
             self.verdict.config(
                 text=f"等しい（レベル{comp.level}）", fg="#0a7d28"
             )
         else:
-            self.verdict.config(text="等しくない", fg="#b00020")
+            self.verdict.config(
+                text=(
+                    "等しくない（赤色・太線が差分実体："
+                    f"A {len(comp.result.only_a)} 件／"
+                    f"B {len(comp.result.only_b)} 件）"
+                ),
+                fg="#b00020",
+            )
         self._show(format_report(comp, path_a, path_b, opts, doc_a, doc_b))
 
     def _show(self, text: str) -> None:

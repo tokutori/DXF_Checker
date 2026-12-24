@@ -415,3 +415,46 @@ pre:empty {
     display: none;
   }
 }
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+button.tab {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  padding: 9px 26px;
+}
+
+button.tab:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+button.tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.diff-legend {
+  margin: 8px 0 0;
+  color: #e03131;
+  font-weight: 700;
+}
+
+.preview-single {
+  margin-top: 18px;
+}
+
+canvas.canvas-large {
+  height: 560px;
+}
+
+#compareSection[hidden],
+#previewSection[hidden] {
+  display: none;
+}

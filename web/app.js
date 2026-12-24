@@ -32,6 +32,8 @@ const elements = {
   ignoreAttrs: document.getElementById("ignoreAttrs"),
   judgeBtn: document.getElementById("judgeBtn"),
   sampleBtn: document.getElementById("sampleBtn"),
+  sampleDiffBtn: document.getElementById("sampleDiffBtn"),
+  diffLegend: document.getElementById("diffLegend"),
   resultSection: document.getElementById("resultSection"),
   verdict: document.getElementById("verdict"),
   report: document.getElementById("report"),
@@ -45,6 +47,7 @@ let runtimeReady = false;
 const files = {
   a: { name: "", bytes: null },
   b: { name: "", bytes: null },
+  p: { name: "", bytes: null },
 };
 
 function fitTransform(bounds, width, height, padding = 18) {
@@ -335,6 +338,7 @@ class PreviewPane {
     this.measurePoints = [];
     this.hoverSnap = null;
     this.selectedPrimitiveIndex = null;
+    this.diffIndices = new Set();
 
     this.canvas.addEventListener("pointerdown", (event) => {
       this.dragStart = { x: event.offsetX, y: event.offsetY };
@@ -409,8 +413,14 @@ class PreviewPane {
     this.status.classList.remove("error");
     this.measurePoints = [];
     this.selectedPrimitiveIndex = null;
+    this.diffIndices = new Set();
     this.hoverSnap = null;
     this.measureResult.textContent = "";
+    this.draw();
+  }
+
+  setDiff(indices) {
+    this.diffIndices = new Set(indices || []);
     this.draw();
   }
 
@@ -636,8 +646,15 @@ class PreviewPane {
     }
 
     this.drawGrid(width, height);
-    for (const primitive of this.preview.primitives) {
-      const color = themeColor(primitive.color || this.layerColors.get(primitive.layer) || "#212529");
+    const ordered = [
+      ...this.preview.primitives.filter((p) => !this.diffIndices.has(p.entity_index)),
+      ...this.preview.primitives.filter((p) => this.diffIndices.has(p.entity_index)),
+    ];
+    for (const primitive of ordered) {
+      const isDiff = this.diffIndices.has(primitive.entity_index);
+      const color = isDiff
+        ? "#e03131"
+        : themeColor(primitive.color || this.layerColors.get(primitive.layer) || "#212529");
       if (primitive.kind === "polyline") {
         const points = [...primitive.points];
         if (primitive.closed && points.length > 1) points.push(points[0]);
@@ -652,7 +669,7 @@ class PreviewPane {
             else ctx.lineTo(x, y);
           });
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.4;
+          ctx.lineWidth = isDiff ? 3 : 1.4;
           ctx.setLineDash(primitive.dashed ? [4, 3] : []);
           ctx.stroke();
           ctx.setLineDash([]);
@@ -881,6 +898,7 @@ class PreviewPane {
 const panes = {
   a: new PreviewPane("canvasA", "statusA", "measureA", "DXF A を選択するとプレビューを表示する。"),
   b: new PreviewPane("canvasB", "statusB", "measureB", "DXF B を選択するとプレビューを表示する。"),
+  p: new PreviewPane("canvasP", "statusP", "measureP", "DXF ファイルを選択するとプレビューを表示する。"),
 };
 
 function errorMessage(error) {
@@ -898,6 +916,9 @@ function setVerdict(text, className = "") {
 function updateJudgeButton() {
   elements.judgeBtn.disabled = !(runtimeReady && files.a.bytes && files.b.bytes);
   elements.sampleBtn.disabled = !runtimeReady;
+  elements.sampleDiffBtn.disabled = !runtimeReady;
+  document.getElementById("samplePreviewBtn").disabled = !runtimeReady;
+  document.getElementById("clearPreview").disabled = !files.p.bytes;
   const themeButtons = {
   light: document.getElementById("themeLight"),
   dark: document.getElementById("themeDark"),
@@ -918,6 +939,7 @@ function setTheme(theme) {
   updateThemeButtons();
   panes.a.draw();
   panes.b.draw();
+  panes.p.draw();
 }
 themeButtons.light.addEventListener("click", () => setTheme("light"));
 themeButtons.dark.addEventListener("click", () => setTheme("dark"));
@@ -930,6 +952,9 @@ document.getElementById("clearA").disabled = !files.a.bytes;
 function resetResult() {
   setVerdict("");
   elements.report.textContent = "";
+  elements.diffLegend.hidden = true;
+  panes.a.setDiff([]);
+  panes.b.setDiff([]);
 }
 
 function clearFile(side) {
@@ -967,6 +992,7 @@ from dxf_checker.web_api import preview_json, analyze_json
     for (const side of ["a", "b"]) {
       if (files[side].bytes) updatePreview(side);
     }
+    if (files.p.bytes) updatePreviewer();
     if (files.a.bytes && files.b.bytes) judge();
   } catch (error) {
     elements.runtimeStatus.textContent = "ランタイム読込エラー";
@@ -1024,6 +1050,13 @@ function judge() {
     ));
     panes.a.setPreview(payload.preview_a, files.a.name);
     panes.b.setPreview(payload.preview_b, files.b.name);
+    panes.a.setDiff(payload.diff_a);
+    panes.b.setDiff(payload.diff_b);
+    elements.diffLegend.hidden = payload.equal;
+    if (!payload.equal) {
+      elements.diffLegend.textContent =
+        `赤色・太線が等しくない実体である（A ${payload.diff_count_a} 件／B ${payload.diff_count_b} 件）。`;
+    }
     setVerdict(payload.verdict, payload.equal ? "equal" : "not-equal");
     elements.report.textContent = payload.report;
   } catch (error) {
@@ -1032,13 +1065,17 @@ function judge() {
   }
 }
 
-function sampleDxf(reverse) {
+function sampleDxf(reverse, diff = false) {
   const entities = [
     "  0\nLWPOLYLINE\n  5\n2B\n100\nAcDbEntity\n  8\nOUTLINE\n100\nAcDbPolyline\n 90\n4\n 70\n1\n 10\n0.0\n 20\n0.0\n 42\n0.2\n 10\n120.0\n 20\n0.0\n 10\n120.0\n 20\n35.0\n 10\n0.0\n 20\n35.0\n",
     "  0\nCIRCLE\n  5\n3C\n  8\n0\n 10\n30.0\n 20\n17.5\n 30\n0.0\n 40\n8.0\n",
     "  0\nLINE\n  5\n1A\n  8\nGUIDE\n 10\n0.0\n 20\n0.0\n 30\n0.0\n 11\n120.0\n 21\n35.0\n 31\n0.0\n",
     "  0\nTEXT\n  5\n4D\n  8\nTEXT\n 10\n45.0\n 20\n40.0\n 30\n0.0\n 40\n2.5\n  1\nDXF Checker\n",
   ];
+  if (diff) {
+    entities[1] = entities[1].replace("30.0", "38.0").replace(" 40\n8.0", " 40\n11.0");
+    entities.push("  0\nLINE\n  5\n5E\n  8\nGUIDE\n 10\n0.0\n 20\n35.0\n 30\n0.0\n 11\n120.0\n 21\n0.0\n 31\n0.0\n");
+  }
   if (reverse) entities.reverse();
   const text = [
     "  0\nSECTION\n  2\nHEADER\n",
@@ -1081,11 +1118,13 @@ for (const button of document.querySelectorAll(".mode-button")) {
     document.getElementById("measureHint").textContent = MEASURE_HINTS[mode];
     panes.a.setMode(mode);
     panes.b.setMode(mode);
+    panes.p.setMode(mode);
   });
 }
 document.getElementById("clearMeasure").addEventListener("click", () => {
   panes.a.clearMeasurement();
   panes.b.clearMeasurement();
+  panes.p.clearMeasurement();
 });
 document.getElementById("clearA").addEventListener("click", () => clearFile("a"));
 document.getElementById("clearB").addEventListener("click", () => clearFile("b"));
@@ -1112,7 +1151,115 @@ for (const element of [elements.tol, elements.ignoreLayer, elements.ignoreText, 
   });
 }
 
+function renderPreviewInfo(info, filename) {
+  const typeLines = Object.entries(info.by_type).sort()
+    .map(([kind, count]) => `  ${kind}: ${count}`).join("\n");
+  const layerLines = Object.entries(info.by_layer).sort()
+    .map(([layer, count]) => `  ${layer}: ${count}`).join("\n");
+  document.getElementById("previewInfo").textContent = [
+    `ファイル: ${filename}`,
+    `形式: $ACADVER=${info.acadver} $INSUNITS=${info.insunits}`,
+    `モデル空間実体数: ${info.entity_count} 件`,
+    "種類別実体数:",
+    typeLines || "  （なし）",
+    "レイヤ別実体数:",
+    layerLines || "  （なし）",
+  ].join("\n");
+}
+
+function updatePreviewer() {
+  const file = files.p;
+  if (!file.bytes) {
+    panes.p.clear();
+    document.getElementById("previewInfo").textContent =
+      "ファイルを選択すると情報を表示する。";
+    return;
+  }
+  if (!runtimeReady) {
+    panes.p.status.textContent = `${file.name}｜ランタイム読み込み待ち`;
+    return;
+  }
+  try {
+    const payload = JSON.parse(previewJson(file.bytes));
+    panes.p.setPreview(payload.preview, file.name);
+    renderPreviewInfo(payload.info, file.name);
+  } catch (error) {
+    panes.p.setError(file.name, error);
+    document.getElementById("previewInfo").textContent =
+      `読込エラー: ${errorMessage(error)}`;
+  }
+}
+
+async function setPreviewFile(file) {
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  files.p = { name: file.name, bytes };
+  document.getElementById("nameP").textContent = file.name;
+  updatePreviewer();
+  updateJudgeButton();
+}
+
+const previewInput = document.getElementById("fileP");
+const previewDrop = document.getElementById("dropP");
+previewInput.addEventListener("change", () => setPreviewFile(previewInput.files[0]));
+for (const eventName of ["dragenter", "dragover"]) {
+  previewDrop.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    previewDrop.classList.add("dragging");
+  });
+}
+for (const eventName of ["dragleave", "drop"]) {
+  previewDrop.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    previewDrop.classList.remove("dragging");
+  });
+}
+previewDrop.addEventListener("drop", (event) => {
+  setPreviewFile(event.dataTransfer.files[0]);
+});
+document.getElementById("fitP").addEventListener("click", () => panes.p.fit());
+document.getElementById("samplePreviewBtn").addEventListener("click", () => {
+  files.p = { name: "sample.dxf", bytes: sampleDxf(false) };
+  document.getElementById("nameP").textContent = files.p.name;
+  updatePreviewer();
+  updateJudgeButton();
+});
+document.getElementById("clearPreview").addEventListener("click", () => {
+  files.p = { name: "", bytes: null };
+  previewInput.value = "";
+  document.getElementById("nameP").textContent =
+    "ファイルを選択、またはここへドロップ";
+  updatePreviewer();
+  updateJudgeButton();
+});
+elements.sampleDiffBtn.addEventListener("click", () => {
+  files.a = { name: "sample-a.dxf", bytes: sampleDxf(false) };
+  files.b = { name: "sample-b-diff.dxf", bytes: sampleDxf(false, true) };
+  document.getElementById("nameA").textContent = files.a.name;
+  document.getElementById("nameB").textContent = files.b.name;
+  updatePreview("a");
+  updatePreview("b");
+  updateJudgeButton();
+  judge();
+});
+
+function showTab(preview) {
+  document.getElementById("compareSection").hidden = preview;
+  document.getElementById("previewSection").hidden = !preview;
+  const tabCompare = document.getElementById("tabCompare");
+  const tabPreview = document.getElementById("tabPreview");
+  tabCompare.classList.toggle("active", !preview);
+  tabPreview.classList.toggle("active", preview);
+  tabCompare.setAttribute("aria-selected", String(!preview));
+  tabPreview.setAttribute("aria-selected", String(preview));
+  if (preview) panes.p.fit();
+  else { panes.a.fit(); panes.b.fit(); }
+}
+document.getElementById("tabCompare").addEventListener("click", () => showTab(false));
+document.getElementById("tabPreview").addEventListener("click", () => showTab(true));
+
 panes.a.clear();
 panes.b.clear();
+panes.p.clear();
 updateJudgeButton();
 initRuntime();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DXF Checker — 2つのDXFが真に等しいかを判定する</title>
+  <title>DXF Checker — DXF比較・プレビュー</title>
   <meta name="description" content="2つのDXFをブラウザ内でプレビューし、等価判定するウェブ版DXF Checker。選択したDXFはサーバーへ送信しない。">
   <script>
     (() => {
@@ -13,14 +13,14 @@
       document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./style.css?v=0.4.5">
+  <link rel="stylesheet" href="./style.css?v=0.5.0">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 </head>
 <body>
   <header class="site-header">
     <div>
       <h1>DXF Checker</h1>
-      <p>2つの DXF が真に等しいかを判定する。判定とプレビューはブラウザ内で実行し、選択した DXF はサーバーへ送信しない。</p>
+      <p>2つの DXF の等価判定と、1ファイルのプレビューを行う。判定とプレビューはブラウザ内で実行し、選択した DXF はサーバーへ送信しない。</p>
     </div>
     <div class="header-actions">
       <div class="theme-icons" role="radiogroup" aria-label="テーマ">
@@ -41,6 +41,24 @@
   </header>
 
   <main>
+    <nav class="tabs" role="tablist" aria-label="機能">
+      <button id="tabCompare" type="button" class="tab active" role="tab" aria-selected="true">比較</button>
+      <button id="tabPreview" type="button" class="tab" role="tab" aria-selected="false">プレビュー</button>
+    </nav>
+
+    <section class="measure-toolbar card" aria-label="計測">
+      <span class="measure-title">計測</span>
+      <div class="mode-buttons" role="group" aria-label="計測モード">
+        <button type="button" class="secondary mode-button active" data-mode="move">移動</button>
+        <button type="button" class="secondary mode-button" data-mode="distance">距離</button>
+        <button type="button" class="secondary mode-button" data-mode="angle">角度</button>
+        <button type="button" class="secondary mode-button" data-mode="shape">形状</button>
+      </div>
+      <button id="clearMeasure" type="button" class="secondary">計測をクリア</button>
+      <span id="measureHint" class="hint">ドラッグで移動、ホイールで拡大縮小する。</span>
+    </section>
+
+    <div id="compareSection">
     <section class="controls card" aria-label="入力と判定条件">
       <div class="file-grid">
         <div>
@@ -74,22 +92,12 @@
       <div class="actions">
         <button id="judgeBtn" type="button" disabled>判定する</button>
         <button id="sampleBtn" type="button" class="secondary" disabled>サンプルで試す</button>
+        <button id="sampleDiffBtn" type="button" class="secondary" disabled>差分サンプルで試す</button>
         <button id="clearFiles" type="button" class="secondary" disabled>両ファイルをクリア</button>
         <span class="hint">両ファイルを選択すると自動で判定する。</span>
       </div>
     </section>
 
-    <section class="measure-toolbar card" aria-label="計測">
-      <span class="measure-title">計測</span>
-      <div class="mode-buttons" role="group" aria-label="計測モード">
-        <button type="button" class="secondary mode-button active" data-mode="move">移動</button>
-        <button type="button" class="secondary mode-button" data-mode="distance">距離</button>
-        <button type="button" class="secondary mode-button" data-mode="angle">角度</button>
-        <button type="button" class="secondary mode-button" data-mode="shape">形状</button>
-      </div>
-      <button id="clearMeasure" type="button" class="secondary">計測をクリア</button>
-      <span id="measureHint" class="hint">ドラッグで移動、ホイールで拡大縮小する。</span>
-    </section>
 
     <section class="previews" aria-label="プレビュー">
       <article class="card preview-card">
@@ -116,10 +124,43 @@
 
     <section id="resultSection" class="card result" aria-label="判定結果" hidden>
       <p id="verdict" class="verdict"></p>
+      <p id="diffLegend" class="diff-legend" hidden>赤色・太線が等しくない実体である。</p>
       <pre id="report"></pre>
     </section>
+    </div>
+
+    <div id="previewSection" hidden>
+      <section class="controls card" aria-label="プレビュー入力">
+        <label for="fileP">DXF ファイル</label>
+        <div id="dropP" class="drop-zone">
+          <input id="fileP" type="file" accept=".dxf">
+          <span id="nameP">ファイルを選択、またはここへドロップ</span>
+        </div>
+        <div class="actions">
+          <button id="samplePreviewBtn" type="button" class="secondary" disabled>サンプルを表示</button>
+          <button id="clearPreview" type="button" class="secondary" disabled>クリア</button>
+          <span class="hint">全体表示・拡大縮小・移動・計測ができる。</span>
+        </div>
+      </section>
+      <section class="preview-single" aria-label="プレビュー">
+        <article class="card preview-card">
+          <div class="preview-header">
+            <h2>プレビュー</h2>
+            <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
+            <button id="fitP" type="button" class="secondary small">全体表示</button>
+          </div>
+          <canvas id="canvasP" class="canvas-large"></canvas>
+          <p id="statusP" class="preview-status"></p>
+          <p id="measureP" class="measure-result"></p>
+        </article>
+      </section>
+      <section class="card result" aria-label="ファイル情報">
+        <h2>ファイル情報</h2>
+        <pre id="previewInfo">ファイルを選択すると情報を表示する。</pre>
+      </section>
+    </div>
   </main>
 
-  <script src="./app.js?v=0.4.5"></script>
+  <script src="./app.js?v=0.5.0"></script>
 </body>
 </html>

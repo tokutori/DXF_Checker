@@ -29,12 +29,19 @@ ENTITIES = [
 class TestWebApi(unittest.TestCase):
     def test_preview_json(self):
         payload = json.loads(preview_json(dxf(ENTITIES)))
-        self.assertEqual(payload["version"], "0.4.5")
+        self.assertEqual(payload["version"], "0.5.0")
         preview = payload["preview"]
         self.assertEqual(preview["entity_count"], 4)
         self.assertEqual(preview["drawn_count"], 4)
         self.assertEqual(len(preview["primitives"]), 4)
         self.assertIsNotNone(preview["bounds"])
+        self.assertEqual(
+            [p["entity_index"] for p in preview["primitives"]], [0, 1, 2, 3]
+        )
+        info = payload["info"]
+        self.assertEqual(info["entity_count"], 4)
+        self.assertEqual(info["by_type"]["CIRCLE"], 1)
+        self.assertEqual(info["by_layer"]["GUIDE"], 1)
 
     def test_analyze_payload_and_json(self):
         data_a = dxf(ENTITIES)
@@ -52,6 +59,21 @@ class TestWebApi(unittest.TestCase):
                          False, False, False)
         )
         self.assertEqual(round_trip["level"], 1)
+        self.assertEqual(payload["diff_a"], [])
+        self.assertEqual(payload["diff_b"], [])
+
+    def test_analyze_diff_indices(self):
+        changed = list(ENTITIES)
+        changed[1] = circle(38, 17.5, 11)
+        changed.append(line(0, 35, 120, 0, layer="GUIDE"))
+        payload = analyze_payload(
+            dxf(ENTITIES), dxf(changed), "a.dxf", "b.dxf"
+        )
+        self.assertFalse(payload["equal"])
+        self.assertEqual(payload["diff_count_a"], 1)
+        self.assertEqual(payload["diff_count_b"], 2)
+        self.assertEqual(payload["diff_a"], [1])
+        self.assertEqual(payload["diff_b"], [1, 4])
 
 
 if __name__ == "__main__":

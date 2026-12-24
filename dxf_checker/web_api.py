@@ -11,7 +11,7 @@ import json
 from dataclasses import asdict
 
 from . import __version__
-from .compare import Options, compare, format_report
+from .compare import Options, compare, diff_entity_indices, format_report
 from .dxf import parse_document
 from .preview import Preview, build_preview
 
@@ -29,11 +29,26 @@ def _preview_payload(preview: Preview) -> dict:
 
 
 def preview_payload(data: bytes) -> dict:
-    """DXF 1ファイル分のプレビューを JSON 化可能な辞書で返す。"""
+    """DXF 1ファイル分のプレビューとファイル情報を返す。"""
     doc = parse_document(bytes(data))
+    by_type: dict[str, int] = {}
+    by_layer: dict[str, int] = {}
+    for entity in doc.entities:
+        if entity.context != "":
+            continue
+        by_type[entity.type] = by_type.get(entity.type, 0) + 1
+        layer = entity.layer()
+        by_layer[layer] = by_layer.get(layer, 0) + 1
     return {
         "version": __version__,
         "preview": _preview_payload(build_preview(doc)),
+        "info": {
+            "acadver": doc.acadver,
+            "insunits": doc.insunits,
+            "entity_count": sum(by_type.values()),
+            "by_type": by_type,
+            "by_layer": by_layer,
+        },
     }
 
 
@@ -77,6 +92,10 @@ def analyze_payload(
         ),
         "preview_a": _preview_payload(build_preview(doc_a)),
         "preview_b": _preview_payload(build_preview(doc_b)),
+        "diff_a": diff_entity_indices(doc_a, comparison.result.only_a),
+        "diff_b": diff_entity_indices(doc_b, comparison.result.only_b),
+        "diff_count_a": len(comparison.result.only_a),
+        "diff_count_b": len(comparison.result.only_b),
     }
 
 

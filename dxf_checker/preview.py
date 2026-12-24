@@ -64,7 +64,8 @@ class Primitive:
     center: Point | None = None
     radius: float = 0.0
     radii: tuple[float, float] | None = None  # 楕円の長半径・短半径
-    sweep_deg: float = 0.0  # 円弧・楕円弧の中心角
+    sweep_deg: float = 0.0
+    entity_index: int = -1  # doc.entities 内の元実体（INSERT 展開時は INSERT）の位置  # 円弧・楕円弧の中心角
 
 
 @dataclass
@@ -430,10 +431,14 @@ class _Builder:
                     members.append(entity)
 
     def build(self, doc: DxfDocument) -> Preview:
-        model = [e for e in doc.entities if e.context == ""]
+        model = [
+            (index, e)
+            for index, e in enumerate(doc.entities)
+            if e.context == ""
+        ]
         self.preview.entity_count = len(model)
-        for entity in model:
-            if self._process(entity, IDENTITY, None, None, ()):
+        for index, entity in model:
+            if self._process(entity, IDENTITY, None, None, (), index):
                 self.preview.drawn_count += 1
         self.preview.bounds = self._bounds()
         return self.preview
@@ -482,6 +487,7 @@ class _Builder:
         inherited_layer: str | None,
         inherited_color: str | None,
         stack: tuple[str, ...],
+        entity_index: int = -1,
     ) -> bool:
         if len(self.preview.primitives) >= MAX_PRIMITIVES:
             self.preview.truncated_count += 1
@@ -541,6 +547,7 @@ class _Builder:
                     radius=radius,
                     radii=radii,
                     sweep_deg=sweep_deg,
+                    entity_index=entity_index,
                 )
             )
 
@@ -556,6 +563,7 @@ class _Builder:
                     color=color,
                     shape="point",
                     vertices=(_apply(matrix, _point(entity, 10)),),
+                    entity_index=entity_index,
                 )
             )
         if kind == "LWPOLYLINE":
@@ -670,6 +678,7 @@ class _Builder:
                     rotation=world_rotation,
                     shape="text",
                     vertices=(_apply(matrix, _point(entity, 10)),),
+                    entity_index=entity_index,
                 )
             )
         if kind in ("SOLID", "TRACE", "3DFACE"):
@@ -683,7 +692,9 @@ class _Builder:
                 points, closed=True, shape="polygon", vertices=points
             )
         if kind == "INSERT":
-            return self._insert(entity, matrix, layer, color, stack)
+            return self._insert(
+                entity, matrix, layer, color, stack, entity_index
+            )
 
         self.preview.unsupported_count += 1
         return False
@@ -695,6 +706,7 @@ class _Builder:
         layer: str,
         color: str | None,
         stack: tuple[str, ...],
+        entity_index: int = -1,
     ) -> bool:
         name = (entity.first(2) or "").strip()
         block = self.blocks.get(name)
@@ -726,6 +738,7 @@ class _Builder:
                         layer,
                         color,
                         stack + (name,),
+                        entity_index,
                     ):
                         drawn = True
         return drawn

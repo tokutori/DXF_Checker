@@ -655,6 +655,33 @@ def compare(
     )
 
 
+def diff_entity_indices(
+    doc: DxfDocument, canons: list[Canon]
+) -> list[int]:
+    """差分実体に対応する doc.entities の位置を返す。
+
+    モデル空間の実体はその位置、ブロック定義内の実体はそのブロックを
+    参照するモデル空間の INSERT の位置を返す（プレビュー色付け用）。
+    """
+    index_by_id = {id(e): i for i, e in enumerate(doc.entities)}
+    indices: set[int] = set()
+    for canon in canons:
+        source = canon.source
+        if source.context == "":
+            if id(source) in index_by_id:
+                indices.add(index_by_id[id(source)])
+        elif source.context.startswith("BLOCK:"):
+            name = source.context[len("BLOCK:"):]
+            for i, entity in enumerate(doc.entities):
+                if (
+                    entity.context == ""
+                    and entity.type == "INSERT"
+                    and (entity.first(2) or "").strip() == name
+                ):
+                    indices.add(i)
+    return sorted(indices)
+
+
 INSUNITS_NAMES = {
     0: "単位なし",
     1: "inch",
