@@ -745,10 +745,10 @@ class App(tk.Tk):
 
         notebook = ttk.Notebook(outer)
         notebook.grid(row=1, column=0, sticky="nsew")
-        frame = ttk.Frame(notebook, padding=12)
-        notebook.add(frame, text="比較")
         preview_frame = ttk.Frame(notebook, padding=12)
         notebook.add(preview_frame, text="プレビュー")
+        frame = ttk.Frame(notebook, padding=12)
+        notebook.add(frame, text="比較")
         notebook.select(preview_frame)
         self.bind_all("<Escape>", self._on_escape)
         frame.columnconfigure(1, weight=1)
