@@ -268,12 +268,40 @@ button.small {
 }
 
 .measure-toolbar {
+  margin-top: 18px;
+  padding: 12px 18px;
+}
+
+button.measure-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+button.measure-toggle:hover:not(:disabled) {
+  background: transparent;
+}
+
+.measure-chevron {
+  color: var(--muted);
+}
+
+.measure-body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
-  margin-top: 18px;
-  padding: 12px 18px;
+  margin-top: 12px;
+}
+
+.measure-body[hidden] {
+  display: none;
 }
 
 .measure-title {

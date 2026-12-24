@@ -1109,18 +1109,31 @@ for (const side of ["a", "b"]) {
   });
 }
 
-for (const button of document.querySelectorAll(".mode-button")) {
-  button.addEventListener("click", () => {
-    const mode = button.dataset.mode;
-    for (const item of document.querySelectorAll(".mode-button")) {
-      item.classList.toggle("active", item === button);
-    }
-    document.getElementById("measureHint").textContent = MEASURE_HINTS[mode];
-    panes.a.setMode(mode);
-    panes.b.setMode(mode);
-    panes.p.setMode(mode);
-  });
+const measureToggle = document.getElementById("measureToggle");
+measureToggle.addEventListener("click", () => {
+  const body = document.getElementById("measureBody");
+  const expanded = body.hidden;
+  body.hidden = !expanded;
+  measureToggle.setAttribute("aria-expanded", String(expanded));
+  document.getElementById("measureChevron").textContent = expanded ? "▾" : "▸";
+});
+const MODE_LABELS = { move: "移動", distance: "距離", angle: "角度", shape: "形状" };
+function setMeasureMode(mode) {
+  document.getElementById("measureModeLabel").textContent = MODE_LABELS[mode];
+  for (const item of document.querySelectorAll(".mode-button")) {
+    item.classList.toggle("active", item.dataset.mode === mode);
+  }
+  document.getElementById("measureHint").textContent = MEASURE_HINTS[mode];
+  panes.a.setMode(mode);
+  panes.b.setMode(mode);
+  panes.p.setMode(mode);
 }
+for (const button of document.querySelectorAll(".mode-button")) {
+  button.addEventListener("click", () => setMeasureMode(button.dataset.mode));
+}
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") setMeasureMode("move");
+});
 document.getElementById("clearMeasure").addEventListener("click", () => {
   panes.a.clearMeasurement();
   panes.b.clearMeasurement();

@@ -29,7 +29,7 @@ ENTITIES = [
 class TestWebApi(unittest.TestCase):
     def test_preview_json(self):
         payload = json.loads(preview_json(dxf(ENTITIES)))
-        self.assertEqual(payload["version"], "0.5.0")
+        self.assertEqual(payload["version"], "0.5.1")
         preview = payload["preview"]
         self.assertEqual(preview["entity_count"], 4)
         self.assertEqual(preview["drawn_count"], 4)

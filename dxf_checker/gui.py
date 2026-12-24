@@ -704,11 +704,20 @@ class App(tk.Tk):
         outer.columnconfigure(0, weight=1)
         outer.rowconfigure(1, weight=1)
 
-        measure_bar = ttk.Frame(outer)
-        measure_bar.grid(row=0, column=0, sticky="ew", pady=(0, 6))
-        ttk.Label(measure_bar, text="計測", font=("", 11, "bold")).pack(
-            side="left", padx=(0, 10)
+        measure_container = ttk.Frame(outer)
+        measure_container.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        measure_container.columnconfigure(0, weight=1)
+        self.measure_expanded = tk.BooleanVar(value=False)
+        self.measure_toggle = ttk.Button(
+            measure_container,
+            text="▸ 計測（移動）",
+            command=self._toggle_measure,
         )
+        self.measure_toggle.grid(row=0, column=0, sticky="w")
+        measure_bar = ttk.Frame(measure_container)
+        measure_bar.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        measure_bar.grid_remove()
+        self.measure_bar = measure_bar
         self.measure_mode = tk.StringVar(value="move")
         for mode, label in MEASURE_MODES:
             ttk.Radiobutton(
@@ -728,11 +737,11 @@ class App(tk.Tk):
         )
         self.measure_hint.pack(side="left")
         ttk.Checkbutton(
-            measure_bar,
+            measure_container,
             text="ダークモード",
             variable=self.dark_mode,
             command=self._apply_theme,
-        ).pack(side="right")
+        ).grid(row=0, column=1, sticky="e")
 
         notebook = ttk.Notebook(outer)
         notebook.grid(row=1, column=0, sticky="nsew")
@@ -740,6 +749,8 @@ class App(tk.Tk):
         notebook.add(frame, text="比較")
         preview_frame = ttk.Frame(notebook, padding=12)
         notebook.add(preview_frame, text="プレビュー")
+        notebook.select(preview_frame)
+        self.bind_all("<Escape>", self._on_escape)
         frame.columnconfigure(1, weight=1)
         frame.rowconfigure(5, weight=3)
         frame.rowconfigure(7, weight=2)
@@ -943,9 +954,29 @@ class App(tk.Tk):
         for pane in self.previews.values():
             pane.set_theme(dark)
 
+    def _on_escape(self, _event=None) -> None:
+        if self.measure_mode.get() != "move":
+            self.measure_mode.set("move")
+            self._on_measure_mode_changed()
+
+    def _toggle_measure(self) -> None:
+        expanded = not self.measure_expanded.get()
+        self.measure_expanded.set(expanded)
+        if expanded:
+            self.measure_bar.grid()
+        else:
+            self.measure_bar.grid_remove()
+        self._update_measure_toggle()
+
+    def _update_measure_toggle(self) -> None:
+        label = dict(MEASURE_MODES)[self.measure_mode.get()]
+        arrow = "▾" if self.measure_expanded.get() else "▸"
+        self.measure_toggle.config(text=f"{arrow} 計測（{label}）")
+
     def _on_measure_mode_changed(self) -> None:
         mode = self.measure_mode.get()
         self.measure_hint.config(text=MEASURE_HINTS[mode])
+        self._update_measure_toggle()
         for pane in self.previews.values():
             pane.set_mode(mode)
 

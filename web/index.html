@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./style.css?v=0.5.0">
+  <link rel="stylesheet" href="./style.css?v=0.5.1">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 </head>
 <body>
@@ -42,23 +42,28 @@
 
   <main>
     <nav class="tabs" role="tablist" aria-label="機能">
-      <button id="tabCompare" type="button" class="tab active" role="tab" aria-selected="true">比較</button>
-      <button id="tabPreview" type="button" class="tab" role="tab" aria-selected="false">プレビュー</button>
+      <button id="tabCompare" type="button" class="tab" role="tab" aria-selected="false">比較</button>
+      <button id="tabPreview" type="button" class="tab active" role="tab" aria-selected="true">プレビュー</button>
     </nav>
 
     <section class="measure-toolbar card" aria-label="計測">
-      <span class="measure-title">計測</span>
-      <div class="mode-buttons" role="group" aria-label="計測モード">
-        <button type="button" class="secondary mode-button active" data-mode="move">移動</button>
-        <button type="button" class="secondary mode-button" data-mode="distance">距離</button>
-        <button type="button" class="secondary mode-button" data-mode="angle">角度</button>
-        <button type="button" class="secondary mode-button" data-mode="shape">形状</button>
+      <button id="measureToggle" type="button" class="measure-toggle" aria-expanded="false" aria-controls="measureBody">
+        <span class="measure-title">計測（<span id="measureModeLabel">移動</span>）</span>
+        <span id="measureChevron" class="measure-chevron" aria-hidden="true">▸</span>
+      </button>
+      <div id="measureBody" class="measure-body" hidden>
+        <div class="mode-buttons" role="group" aria-label="計測モード">
+          <button type="button" class="secondary mode-button active" data-mode="move">移動</button>
+          <button type="button" class="secondary mode-button" data-mode="distance">距離</button>
+          <button type="button" class="secondary mode-button" data-mode="angle">角度</button>
+          <button type="button" class="secondary mode-button" data-mode="shape">形状</button>
+        </div>
+        <button id="clearMeasure" type="button" class="secondary">計測をクリア</button>
+        <span id="measureHint" class="hint">ドラッグで移動、ホイールで拡大縮小する。</span>
       </div>
-      <button id="clearMeasure" type="button" class="secondary">計測をクリア</button>
-      <span id="measureHint" class="hint">ドラッグで移動、ホイールで拡大縮小する。</span>
     </section>
 
-    <div id="compareSection">
+    <div id="compareSection" hidden>
     <section class="controls card" aria-label="入力と判定条件">
       <div class="file-grid">
         <div>
@@ -129,7 +134,7 @@
     </section>
     </div>
 
-    <div id="previewSection" hidden>
+    <div id="previewSection">
       <section class="controls card" aria-label="プレビュー入力">
         <label for="fileP">DXF ファイル</label>
         <div id="dropP" class="drop-zone">
@@ -161,6 +166,6 @@
     </div>
   </main>
 
-  <script src="./app.js?v=0.5.0"></script>
+  <script src="./app.js?v=0.5.1"></script>
 </body>
 </html>
