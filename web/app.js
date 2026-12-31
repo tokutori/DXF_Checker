@@ -25,7 +25,7 @@ function themeColor(color) {
 }
 
 function canvasBackground() {
-  return isDarkTheme() ? "#000000" : "#103966";
+  return "#000000";
 }
 
 const elements = {
@@ -876,8 +876,8 @@ class PreviewPane {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);
       ctx.strokeStyle = axis
-        ? (isDarkTheme() ? "#666666" : "#4a7ab5")
-        : (isDarkTheme() ? "#222222" : "#1d4e89");
+        ? "#3a4048"
+        : "#1c1f26";
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();
@@ -889,8 +889,8 @@ class PreviewPane {
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
       ctx.strokeStyle = axis
-        ? (isDarkTheme() ? "#666666" : "#4a7ab5")
-        : (isDarkTheme() ? "#222222" : "#1d4e89");
+        ? "#3a4048"
+        : "#1c1f26";
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();

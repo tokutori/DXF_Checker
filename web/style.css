@@ -1,39 +1,39 @@
 :root {
   color-scheme: light;
-  --bg: #f4f7fa;
+  --bg: #ffffff;
   --card: #ffffff;
-  --text: #12253b;
-  --muted: #51647a;
-  --border: #dae3ec;
-  --accent: #165bc2;
-  --accent-dark: #0f4396;
-  --ok: #087f23;
-  --ng: #b00020;
-  --surface-soft: #f7faff;
-  --accent-soft: #e9f2ff;
-  --canvas-bg: #103966;
-  --report-bg: #f4f7fa;
+  --text: #101216;
+  --muted: #5b636e;
+  --border: #c9ced6;
+  --accent: #2f6fb8;
+  --accent-dark: #245a94;
+  --ok: #1e7d5a;
+  --ng: #c03a3a;
+  --surface-soft: #f4f5f7;
+  --accent-soft: #e3eefb;
+  --canvas-bg: #000000;
+  --report-bg: #f4f5f7;
   --measure: #8a2be2;
-  --drop-border: #b9c9dc;
+  --drop-border: #9aa3ad;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #000000;
-  --card: #0b1220;
-  --text: #eef3fa;
-  --muted: #9db1c7;
-  --border: #26374d;
+  --card: #101216;
+  --text: #e6e8eb;
+  --muted: #9aa3ad;
+  --border: #2b2f36;
   --accent: #4da3ff;
-  --accent-dark: #8ec5ff;
-  --ok: #4ade80;
-  --ng: #ff6b6b;
-  --surface-soft: #0e1828;
-  --accent-soft: #12283f;
+  --accent-dark: #9fd0ff;
+  --ok: #3fb68b;
+  --ng: #e05c5c;
+  --surface-soft: #101216;
+  --accent-soft: #16283d;
   --canvas-bg: #000000;
-  --report-bg: #0e1828;
+  --report-bg: #101216;
   --measure: #c084fc;
-  --drop-border: #3a506e;
+  --drop-border: #3a4048;
 }
 
 * {
@@ -93,7 +93,7 @@ h2 {
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--card);
 }
 
@@ -104,7 +104,7 @@ button.theme-icon {
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 999px;
+  border-radius: 0;
   background: transparent;
   color: var(--muted);
 }
@@ -115,8 +115,8 @@ button.theme-icon:hover:not(:disabled) {
 }
 
 button.theme-icon.active {
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 button.theme-icon:focus-visible {
@@ -128,7 +128,7 @@ button.theme-icon:focus-visible {
   flex: 0 0 auto;
   padding: 7px 11px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--card);
   font-size: 0.9rem;
 }
@@ -150,13 +150,12 @@ main {
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 1px 4px rgb(18 37 59 / 0.05);
+  border-radius: 0;
 }
 
 .controls {
   margin-top: 18px;
-  padding: 24px 26px;
+  padding: 16px 18px;
 }
 
 .file-grid {
@@ -173,12 +172,12 @@ main {
 
 .drop-zone {
   position: relative;
-  min-height: 76px;
+  min-height: 60px;
   display: grid;
   place-items: center;
   padding: 14px;
   border: 1.5px dashed var(--drop-border);
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--surface-soft);
   color: var(--muted);
   text-align: center;
@@ -213,11 +212,12 @@ main {
 }
 
 .tol-label input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   width: 110px;
   margin: 0 6px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 0;
   background: var(--card);
   color: var(--text);
   font: inherit;
@@ -233,8 +233,8 @@ main {
 
 button {
   border: 1px solid var(--accent);
-  border-radius: 7px;
-  padding: 9px 18px;
+  border-radius: 0;
+  padding: 6px 14px;
   background: var(--accent);
   color: #fff;
   font: inherit;
@@ -282,7 +282,7 @@ button.measure-toggle {
   width: auto;
   margin: -6px -10px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 0;
   border: none;
   background: transparent;
   color: var(--text);
@@ -320,9 +320,9 @@ button.measure-toggle:hover:not(:disabled) {
 }
 
 .mode-button.active {
-  background: var(--accent);
+  background: var(--accent-soft);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent);
 }
 
 .measure-result {
@@ -341,7 +341,7 @@ button.measure-toggle:hover:not(:disabled) {
 }
 
 .preview-card {
-  padding: 20px 22px;
+  padding: 14px 16px;
 }
 
 .preview-header {
@@ -360,7 +360,7 @@ canvas {
   width: 100%;
   height: 420px;
   border: 1px solid var(--canvas-bg);
-  border-radius: 10px;
+  border-radius: 0;
   background: var(--canvas-bg);
   cursor: crosshair;
   touch-action: none;
@@ -380,7 +380,7 @@ canvas {
 
 .result {
   margin-top: 18px;
-  padding: 24px 26px;
+  padding: 16px 18px;
 }
 
 .result[hidden] {
@@ -406,7 +406,7 @@ pre {
   margin: 14px 0 0;
   padding: 14px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: 0;
   background: var(--report-bg);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88rem;
@@ -459,7 +459,7 @@ button.tab {
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--muted);
-  padding: 9px 26px;
+  padding: 6px 22px;
 }
 
 button.tab:hover:not(:disabled) {
@@ -468,9 +468,9 @@ button.tab:hover:not(:disabled) {
 }
 
 button.tab.active {
-  background: var(--accent);
+  background: var(--accent-soft);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent);
 }
 
 .diff-legend {
@@ -510,9 +510,11 @@ canvas.canvas-large {
   min-width: 30px;
   height: 26px;
   padding: 0 6px;
-  border-radius: 6px;
-  background: var(--accent-soft);
+  border-radius: 0;
+  border: 1px solid var(--accent);
+  background: transparent;
   color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;
   font-weight: 800;
 }

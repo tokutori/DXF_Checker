@@ -9,11 +9,11 @@
     (() => {
       let saved = null;
       try { saved = localStorage.getItem("dxf-checker-theme"); } catch (e) { /* ignore */ }
-      const theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      const theme = saved || "dark";
       document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./style.css?v=0.6.3">
+  <link rel="stylesheet" href="./style.css?v=0.6.4">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 </head>
 <body>
@@ -168,6 +168,6 @@
     </div>
   </main>
 
-  <script src="./app.js?v=0.6.3"></script>
+  <script src="./app.js?v=0.6.4"></script>
 </body>
 </html>
