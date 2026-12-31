@@ -18,10 +18,14 @@ function isDarkTheme() {
 }
 
 function themeColor(color) {
-  if (!isDarkTheme()) return color;
+  // プレビューは両テーマとも濃紺（ブループリント）背景である
   if (color === "#212529") return "#f1f3f5";
   if (color === "#868e96") return "#adb5bd";
   return color;
+}
+
+function canvasBackground() {
+  return isDarkTheme() ? "#000000" : "#103966";
 }
 
 const elements = {
@@ -628,7 +632,7 @@ class PreviewPane {
     const { width, height } = this.canvasSize();
     const ctx = this.ctx;
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = isDarkTheme() ? "#000000" : "#ffffff";
+    ctx.fillStyle = canvasBackground();
     ctx.fillRect(0, 0, width, height);
 
     if (!this.preview?.primitives?.length || !this.preview.bounds) {
@@ -794,7 +798,7 @@ class PreviewPane {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = isDarkTheme() ? "#000000" : "#ffffff";
+    ctx.fillStyle = canvasBackground();
     ctx.fill();
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -818,7 +822,7 @@ class PreviewPane {
       Math.min(centered ? x - width / 2 : x, canvasWidth - width - 2),
     );
     const centerY = Math.max(13, Math.min(y, canvasHeight - 13));
-    ctx.fillStyle = isDarkTheme() ? "rgb(0 0 0 / 0.92)" : "rgb(255 255 255 / 0.92)";
+    ctx.fillStyle = isDarkTheme() ? "rgb(0 0 0 / 0.92)" : "rgb(16 57 102 / 0.92)";
     ctx.fillRect(left, centerY - 11, width, 20);
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
@@ -872,8 +876,8 @@ class PreviewPane {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);
       ctx.strokeStyle = axis
-        ? (isDarkTheme() ? "#666666" : "#adb5bd")
-        : (isDarkTheme() ? "#222222" : "#e9ecef");
+        ? (isDarkTheme() ? "#666666" : "#4a7ab5")
+        : (isDarkTheme() ? "#222222" : "#1d4e89");
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();
@@ -885,8 +889,8 @@ class PreviewPane {
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
       ctx.strokeStyle = axis
-        ? (isDarkTheme() ? "#666666" : "#adb5bd")
-        : (isDarkTheme() ? "#222222" : "#e9ecef");
+        ? (isDarkTheme() ? "#666666" : "#4a7ab5")
+        : (isDarkTheme() ? "#222222" : "#1d4e89");
       ctx.lineWidth = 1;
       ctx.setLineDash(axis ? [4, 4] : []);
       ctx.stroke();

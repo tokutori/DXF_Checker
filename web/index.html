@@ -13,7 +13,7 @@
       document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./style.css?v=0.5.3">
+  <link rel="stylesheet" href="./style.css?v=0.6.0">
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 </head>
 <body>
@@ -65,6 +65,7 @@
 
     <div id="compareSection" hidden>
     <section class="controls card" aria-label="入力と判定条件">
+      <h2 class="section-title"><span class="step-badge">01</span>入力と判定条件</h2>
       <div class="file-grid">
         <div>
           <label for="fileA">DXF A</label>
@@ -107,7 +108,7 @@
     <section class="previews" aria-label="プレビュー">
       <article class="card preview-card">
         <div class="preview-header">
-          <h2>プレビュー A</h2>
+          <h2 class="section-title"><span class="step-badge">02</span>プレビュー A</h2>
           <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
           <button id="fitA" type="button" class="secondary small">全体表示</button>
         </div>
@@ -117,7 +118,7 @@
       </article>
       <article class="card preview-card">
         <div class="preview-header">
-          <h2>プレビュー B</h2>
+          <h2 class="section-title"><span class="step-badge">02</span>プレビュー B</h2>
           <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
           <button id="fitB" type="button" class="secondary small">全体表示</button>
         </div>
@@ -128,6 +129,7 @@
     </section>
 
     <section id="resultSection" class="card result" aria-label="判定結果" hidden>
+      <h2 class="section-title"><span class="step-badge">03</span>判定結果</h2>
       <p id="verdict" class="verdict"></p>
       <p id="diffLegend" class="diff-legend" hidden>赤色・太線が等しくない実体である。</p>
       <pre id="report"></pre>
@@ -136,6 +138,7 @@
 
     <div id="previewSection">
       <section class="controls card" aria-label="プレビュー入力">
+        <h2 class="section-title"><span class="step-badge">01</span>入力ファイル</h2>
         <label for="fileP">DXF ファイル</label>
         <div id="dropP" class="drop-zone">
           <input id="fileP" type="file" accept=".dxf">
@@ -150,7 +153,7 @@
       <section class="preview-single" aria-label="プレビュー">
         <article class="card preview-card">
           <div class="preview-header">
-            <h2>プレビュー</h2>
+            <h2 class="section-title"><span class="step-badge">02</span>プレビュー</h2>
             <span class="hint">ホイール：拡大縮小　ドラッグ：移動</span>
             <button id="fitP" type="button" class="secondary small">全体表示</button>
           </div>
@@ -160,12 +163,12 @@
         </article>
       </section>
       <section class="card result" aria-label="ファイル情報">
-        <h2>ファイル情報</h2>
+        <h2 class="section-title"><span class="step-badge">03</span>ファイル情報</h2>
         <pre id="previewInfo">ファイルを選択すると情報を表示する。</pre>
       </section>
     </div>
   </main>
 
-  <script src="./app.js?v=0.5.3"></script>
+  <script src="./app.js?v=0.6.0"></script>
 </body>
 </html>
