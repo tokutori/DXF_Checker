@@ -47,6 +47,7 @@ jobs:
           mkdir -p site/dxf_checker
           cp web/index.html web/app.js web/style.css site/
           cp dxf_checker/__init__.py dxf_checker/dxf.py dxf_checker/compare.py dxf_checker/preview.py dxf_checker/web_api.py site/dxf_checker/
+          python -c 'import json, dxf_checker; print(json.dumps({"version": dxf_checker.__version__}))' > site/version.json
           touch site/.nojekyll
           find site -type f -print
       - name: Configure GitHub Pages

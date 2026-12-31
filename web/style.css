@@ -76,6 +76,22 @@ h2 {
   font-size: 1rem;
 }
 
+.site-header > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+
+.portal {
+  color: var(--accent-dark);
+  font-size: 14px;
+  line-height: 36px;
+  text-decoration: none;
+}
+
+.portal:hover, .portal:focus-visible { text-decoration: underline; }
+
 .site-header p {
   margin: 6px 0 0;
   color: var(--muted);
@@ -125,7 +141,9 @@ button.theme-icon:focus-visible {
 }
 
 .runtime-status {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 0;
