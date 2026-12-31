@@ -990,7 +990,7 @@ from dxf_checker.web_api import preview_json, analyze_json
     analyzeJson = pyodide.globals.get("analyze_json");
     const version = pyodide.globals.get("__version__");
     runtimeReady = true;
-    elements.runtimeStatus.textContent = `準備完了（v${version}）`;
+    elements.runtimeStatus.textContent = "準備完了";
     elements.runtimeStatus.classList.add("ready");
     updateJudgeButton();
     for (const side of ["a", "b"]) {
